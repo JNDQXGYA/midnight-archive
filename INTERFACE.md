@@ -191,6 +191,24 @@ adversary_turn(+Atoms, +Options, -Events, -Atoms2)
 乙改 domain 的前置条件，丙这边必须同步改，否则会出现"规划器认为合法、运行时认为非法"，
 每回合都退化成回退分支。这条写进报告的"局限与取舍"里，比藏着好。
 
+### 3.2 连接层（adversary_state.pl）
+
+甲提供了 `legal_state_snapshot/1`、`current_goal/1`、`world_version/1`，但**还没有
+`apply_adversary_action/1`**。所以丙加了一层 `adversary_state.pl`：
+
+```prolog
+adversary_turn(-Events)          % 快照 -> 求解 -> 执行一步 -> 写回甲的 KB
+apply_adversary_action(+Action)  % 给甲用的接口：校验后应用一个对手动作
+snapshot_atoms(-Atoms)
+apply_atoms(+Old,+New)           % 只同步差量，且不递增 world_version
+```
+
+写回后会用 `legal_state_snapshot/1` 重新取一次快照做自检，对不上就抛
+`world_sync_mismatch`。这样甲以后改状态表示会立刻炸在测试里。
+
+**甲落地 `apply_adversary_action/1` 之后**，把 `apply_atoms/2` 换成调用他的实现即可，
+其余不用动。
+
 ---
 
 ## 4. 丙 ↔ 丁：事件项

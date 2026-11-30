@@ -63,7 +63,7 @@ test_render(Spec) :-
           'render: no BOM').
 
 test_solve(Spec) :-
-    config:project_path('tests/fixtures/adversary_domain_snapshot.pddl', Domain),
+    config:project_path('adversary_domain.pddl', Domain),
     check(( exists_file(Domain) ), 'solve: mock domain file present'),
     check(( solve_problem(Spec, [domain(Domain), version(1)], Outcome),
             Outcome == plan([ move_thief(vault,archive),

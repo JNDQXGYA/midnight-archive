@@ -17,7 +17,7 @@ if (-not (Get-Command $swipl -ErrorAction SilentlyContinue)) {
     exit 2
 }
 
-$suites = @('t_bridge', 't_runner', 't_execution', 't_domain')
+$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game')
 $failed = @()
 
 foreach ($s in $suites) {

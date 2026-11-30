@@ -30,7 +30,7 @@ expected_signature(capture_carrier/1).
 
 main :-
     flag(failures, _, 0),
-    config:project_path('tests/fixtures/adversary_domain_snapshot.pddl', Mock),
+    config:project_path('adversary_domain.pddl', Mock),
     format("~n[execution table]~n"),
     test_table,
     format("~n[domain: mock_domain.pddl]~n"),

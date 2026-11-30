@@ -16,7 +16,7 @@
 main :-
     flag(failures, _, 0),
     config:ensure_runtime_dir,
-    config:project_path('tests/fixtures/adversary_domain_snapshot.pddl', Domain),
+    config:project_path('adversary_domain.pddl', Domain),
     config:planner_exe_report(Report),
     format("~nplanner: ~q~n~n", [Report]),
     run_stale(Domain),
