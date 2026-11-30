@@ -75,9 +75,12 @@ legal_state_snapshot([ player_at(entrance),
 
 ### 1.4 版本递增规则（这条最容易写错）
 
-- 玩家移动、拿/放物品、开锁、用护符、阶段切换、闸门状态变化、标记状态变化 → **递增 `world_version`**
+- 玩家造成的**PDDL 快照变化**（移动、星核所有权、阶段、标记，以及
+  `exit_unsealed` / `exit_sealed` 的切换）→ **递增 `world_version`**
 - 对手自己执行完一个动作 → **不递增**，改用 `advance_plan/2` 把缓存计划的第一步丢掉
-- 例外：`locked → open` 在对手模型里没有区别（快照里都是 `exit_unsealed`），不需要递增，否则白白触发一次重规划；只有 `sealed → open`（即玩家用钥匙解除封锁）才递增
+- `locked ↔ open` 在对手模型里没有区别（快照里都是 `exit_unsealed`），不递增；
+  通过玩家侧 `set_gate_state/1` 的 `sealed → open`（钥匙解除封锁）和
+  `open/locked → sealed` 都改变投影，必须递增。对手 `seal_exit` 只推进缓存计划，不递增。
 - 灯火和回合变化 → **不递增**（它们不进 PDDL）
 
 理由：如果对手自己的动作也递增版本，缓存每回合都会失效，计划缓存就成了摆设。
@@ -137,9 +140,11 @@ legal_state_snapshot([ player_at(entrance),
 | `seal_exit` | `(?loc - location)` | `phase_recover`, `warden_at(?loc)`, `exit(?loc)`, `exit_unsealed` | 删 `exit_unsealed`，加 `exit_sealed` |
 | `capture_carrier` | `(?loc - location)` | `phase_recover`, `warden_at(?loc)`, `player_at(?loc)`, `player_has_core`, `carrier_marked`, `exit_sealed` | 删 `player_has_core`，加 `captured`、`core_recovered` |
 
-一个留给乙的设计问题（不影响丙开工）：`mark_carrier` 要求盗影和玩家同房间，而玩家每回合
-都在移动，实际只在玩家停下来开锁/逃跑时才可能触发。要么接受这个限制并在报告里说明，
-要么改成相邻投射（前置用 `link(?loc, ?playerloc)`）。乙定，丙按定下来的写校验。
+**乙的冻结决定**：保留 `mark_carrier` 的同房间前置条件，不采用相邻投射；运行时校验必须
+同样拒绝相邻房间。移动中的玩家仍可能在对手响应前与盗影共处（例如进入盗影所在房间），
+而 `wait`、开锁和使用物品也会保持位置；因此这不是“只有静止玩家才能标记”的规则。
+它仍是一个会缩窄可标记窗口的设计取舍，报告应如实说明。种子 3 的真实运行已完成
+`mark → seal → capture`；可复现记录见 `pddl_cases/capture_runtime_trace.txt`。
 
 ### 2.3 交付文件
 
@@ -236,5 +241,5 @@ game_message(Atom)        % 其他要显示的消息
 | 1 | 第 1 节的谓词名与 `legal_state_snapshot/1` 形状 | 甲 | 12/01 |
 | 2 | 第 1.4 节的版本递增规则 | 甲 | 12/01 |
 | 3 | 第 2 节的类型、谓词、动作签名 | 乙 | 已完成（见 §2） |
-| 4 | `mark_carrier` 是否改成相邻投射 | 乙 | 待定（见 §2.2） |
+| 4 | `mark_carrier` 保持同房间，拒绝相邻投射 | 乙 | 已完成（见 §2.2） |
 | 5 | 事件项是否需要增加或改名 | 丁 | 12/03 |

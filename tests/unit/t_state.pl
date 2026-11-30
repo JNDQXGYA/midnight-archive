@@ -105,13 +105,29 @@ test(spend_turn_does_not_invalidate_plan) :-
     lantern_energy(9),
     world_version(0).
 
-test(gate_and_carrier_changes_increment_version) :-
+test(unlocking_keeps_pddl_snapshot_and_version) :-
     reset_state,
+    legal_state_snapshot(Before),
     set_gate_state(open),
+    legal_state_snapshot(After),
+    Before == After,
+    world_version(0).
+
+test(unsealing_changes_pddl_snapshot_and_version_once) :-
+    reset_state,
+    set_gate_state(sealed),
+    world_version(1),
     set_gate_state(open),
-    set_carrier_status(marked),
-    set_carrier_status(marked),
+    legal_state_snapshot(Atoms),
+    memberchk(exit_unsealed, Atoms),
+    \+ memberchk(exit_sealed, Atoms),
     world_version(2).
+
+test(carrier_change_increments_version_once) :-
+    reset_state,
+    set_carrier_status(marked),
+    set_carrier_status(marked),
+    world_version(1).
 
 test(adversary_move_does_not_increment_version) :-
     reset_state,

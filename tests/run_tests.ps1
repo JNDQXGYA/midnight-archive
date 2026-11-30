@@ -19,7 +19,7 @@ if (-not (Get-Command $swipl -ErrorAction SilentlyContinue)) {
     exit 2
 }
 
-$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game', 't_playthrough')
+$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game', 't_playthrough', 't_pddl_compat')
 $failed = @()
 $envErrors = @()
 

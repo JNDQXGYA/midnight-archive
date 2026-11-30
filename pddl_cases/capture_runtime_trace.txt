@@ -1,0 +1,31 @@
+# 实际运行时抓捕记录（验收矩阵 B2）
+
+运行目录：仓库根目录。环境：SWI-Prolog 11.0.1、Python 3.11.9、pyperplan 2.1，
+`PYTHONHASHSEED=0`；`SWIPL` 与 `PYPERPLAN_EXE` 已指向本机对应可执行文件。
+
+```powershell
+$env:PYTHONHASHSEED = '0'
+& $env:SWIPL -q -g "use_module(midnight_archive), midnight_archive:start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core), wait, wait, wait, use(lamp_oil), wait, wait, wait, wait, wait, wait]), halt"
+```
+
+以下为关键事件整理。带 `×` 的中文来自 UI 输出，下一行的 `enemy_action/1`
+是集成测试从 `player_actions:perform/2` 返回值中核验的对应事件项。
+命令行的 `start/2` 显示中文界面；下列原子项是事件对照注释。
+
+```
+回合 8  × 盗影在天文室认出了你，留下追踪印记。
+        enemy_action(mark_carrier(observatory))
+回合 9  × 守夜人封住了闸门。
+        enemy_action(seal_exit(gatehouse))
+回合 10 × 守夜人从闸门走到长廊。
+        enemy_action(move_warden(gatehouse,gallery))
+回合 11 × 守夜人从长廊走到天文室。
+        enemy_action(move_warden(gallery,observatory))
+回合 12 × 守夜人在天文室抓住了你。
+        enemy_action(capture_carrier(observatory))
+失败：守夜人抓住了你。
+```
+
+最终状态：回合 12、灯火 1、`game_status(lost)`、`loss_reason(captured)`。
+该记录证明这条指定路线在真实 Prolog 状态层、Pyperplan 规划和运行时动作校验下完成了
+`mark_carrier → seal_exit → capture_carrier`；它不主张该结果对所有种子或路线成立。

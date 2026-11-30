@@ -35,13 +35,13 @@
 
 `path/3` 是地图来源，状态序列化将每条双向路径写成 `link/2`。`i_am_at/1` 对应 `player_at/1`，`adversary_at(thief|warden, Room)` 分别对应 `thief_at/1` 和 `warden_at/1`。星核只能从 `at(star_core, Room)`、玩家物品栏、`enemy_holding(thief, star_core)`、`core_secured`、`core_recovered` 其中一个 Prolog 表示转换为一个对应的 PDDL 事实。
 
-玩家在天文室取得星核时，Prolog 将 `phase_race` 改为 `phase_recover`，把地面星核替换为 `player_has_core`，并废弃旧计划。每回合只执行一个重新校验过的对手动作。位置、星核状态、阶段、出口或标记的规划相关变化应增加世界版本。缓存版本不同、阶段导出的目标不同，或首个动作不再合法时，运行时废弃缓存并重新规划。灯火和回合数的独立变化不增加规划版本，也不触发重规划。
+玩家在天文室取得星核时，Prolog 将 `phase_race` 改为 `phase_recover`，把地面星核替换为 `player_has_core`，并废弃旧计划。每回合只执行一个重新校验过的对手动作。玩家造成的 PDDL 投影变化（位置、星核状态、阶段、标记，或 `exit_unsealed` / `exit_sealed` 切换）增加世界版本；对手自己的动作不增加版本，而是推进已缓存计划的尾部。`locked → open` 两边都投影为 `exit_unsealed`，所以不增加版本；`sealed → open` 会增加版本。缓存版本不同、阶段导出的目标不同，或首个动作不再合法时，运行时废弃缓存并重新规划。灯火和回合数的独立变化不增加规划版本，也不触发重规划。
 
 | 状态变化 | 将被拒绝的缓存动作 | 后续处理 |
 | --- | --- | --- |
 | 玩家取得星核 | `take_core` | 切换目标并重规划 |
 | `ward_charm` 清除标记 | `capture_carrier` | 拒绝并重规划 |
-| `brass_key` 重新打开出口 | `capture_carrier` | 拒绝并重规划 |
+| `brass_key` 将 `sealed → open` 重新打开出口 | `capture_carrier` | 拒绝并重规划 |
 | 人物位置变化 | 移动、标记或抓捕 | 重新校验前置条件 |
 
 重量、灯火、随机事件、回合和终局判断都留在 Prolog。领域只使用 `:strips` 与 `:typing`。
@@ -59,6 +59,16 @@ python pddl_cases/tools/timeline_runner.py
 
 `tools/verify_reference.py` 用 Pyperplan 的 BFS 为三个独立问题求解并逐步重放。它检查动作的每一步前置条件、目标、七动作覆盖、两个对手参与，以及玩家抢先取得星核、使用 `ward_charm` 和使用 `brass_key` 后缓存动作会失效。已验证的样例计划保存在本目录的 `*.plan.txt`，分别有 12、5 和 12 个动作。该验证脚本不生成 `.soln` 文件。存在多条合法的最短移动路线，因此 Pyperplan 可能输出不同的动作交错顺序。样例按对应问题重放后达到目标。
 
+真实 Prolog 运行时的抓捕证据（而非学习用时间线）见
+[capture_runtime_trace.txt](./capture_runtime_trace.txt)。它以种子 3 运行 B2 命令序列，记录了
+UI 关键输出、集成测试核验的 `enemy_action(mark_carrier(...))`、`seal_exit(...)` 与 `capture_carrier(...)` 事件和最终
+`loss_reason(captured)`。在已设置 `SWIPL` 和 `PYPERPLAN_EXE` 的 PowerShell 环境中，可从仓库根目录重跑：
+
+```powershell
+$env:PYTHONHASHSEED = '0'
+& $env:SWIPL -q -g "use_module(midnight_archive), midnight_archive:start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core), wait, wait, wait, use(lamp_oil), wait, wait, wait, wait, wait, wait]), halt"
+```
+
 ## 连续三角色回合演示
 
 执行 `python pddl_cases/tools/timeline_runner.py` 会从唯一的开局状态分别产生三条连续追踪。每个有效玩家命令耗费一回合和一点灯火，演示关闭 20% 穿堂风以保持可复现。`lamp_oil` 在扣除行动灯火后恢复 4 点，最高 12。`look`、`map`、`status`、`inventory`、`instructions` 和非法命令都不推进对手。已运行的完整输出见 [timeline_trace.txt](./timeline_trace.txt)。
@@ -74,6 +84,8 @@ python pddl_cases/tools/timeline_runner.py
 对手选择不读取后续脚本。每个响应先把当前玩家、盗影、守夜人、阶段、星核、出口和标记状态序列化为新的 PDDL 问题，并保留当前阶段的 PDDL 目标，再使用实际领域模型将候选动作接地并验证。PDDL 动作的效果也由该接地动作应用。调度的优先级是示范层逻辑，与 Pyperplan 对独立问题执行的 BFS 搜索分开。恢复阶段的优先级是抓捕、同处时立即标记、出口处立即封锁、守夜人朝出口移动、盗影根据当前地图到闸门的下一跳预测拦截。标记和封锁都已成立时，守夜人会向预测拦截点移动或在该点等待。守夜人移动时会说明它和玩家到出口的当前距离，以及封锁需要额外一个响应，供判断是否赶得上。
 
 玩家用 `brass_key` 打开已封锁的出口时，演示中的调度策略只延后一次重新封锁，避免每次开锁都在同一响应被马上重复封锁。它是演示的公平性调度约定，不改变 PDDL 动作或 Prolog 游戏规则。
+
+游戏运行时不采用这条演示调度约定。`locked` 与 `open` 都投影为 `exit_unsealed`，所以普通开锁不会使缓存计划失效。只有 `sealed → open` 改变 PDDL 快照，才会递增 `world_version` 并触发重规划。实际 `escape` 由游戏命令处理并消耗回合，和本目录模拟器为讲解时序而采用的先判定假设不同。
 
 ## 边界
 

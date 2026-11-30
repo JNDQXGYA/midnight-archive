@@ -197,7 +197,11 @@ set_gate_state(State) :-
     (   State == Old
     ->  true
     ;   replace_gate_state_(State),
-        bump_world_version
+        (   gate_atom_(Old, Projection),
+            gate_atom_(State, Projection)
+        ->  true
+        ;   bump_world_version
+        )
     ).
 
 % 对手 seal_exit 使用此内部谓词，不递增玩家侧世界版本。
