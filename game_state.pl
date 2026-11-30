@@ -1,2 +1,332 @@
-% 动态知识库、状态不变量与状态修改 API。负责人：甲。
-% TODO：由负责人在对应功能分支中实现并添加测试。
+/*  game_state.pl -- 动态知识库、状态不变量与快照。负责人：甲。
+ *
+ *  状态修改纪律：
+ *    1. 玩家造成的规划相关变化通过 bump_world_version/0 递增版本。
+ *    2. 对手执行动作时不在这里递增版本，由丙推进缓存计划的尾部。
+ *    3. 灯火、回合、普通背包内容不进入 PDDL。
+ *    4. 星核必须且只能拥有一种所有权表示。
+ */
+
+:- module(game_state,
+          [ i_am_at/1
+          , at/2
+          , inventory/1
+          , adversary_at/2
+          , enemy_holding/2
+          , phase/1
+          , gate_state/1
+          , carrier_status/1
+          , lantern_energy/1
+          , turn/1
+          , game_status/1
+          , loss_reason/1
+          , world_version/1
+          , core_secured/0
+          , core_recovered/0
+          , captured/0
+          , reset_state/0
+          , legal_state_snapshot/1
+          , current_goal/1
+          , inventory_weight/1
+          , can_carry/1
+          , take_item/1
+          , drop_item/1
+          , consume_item/1
+          , set_player_location/1
+          , set_adversary_location/2
+          , set_phase/1
+          , set_gate_state/1
+          , set_carrier_status/1
+          , set_lantern_energy/1
+          , spend_turn/0
+          , set_won/0
+          , set_loss/1
+          , bump_world_version/0
+          ]).
+
+:- use_module(library(lists)).
+:- use_module(library(apply), [maplist/3]).
+:- use_module(world).
+
+:- dynamic i_am_at/1.
+:- dynamic at/2.
+:- dynamic inventory/1.
+:- dynamic adversary_at/2.
+:- dynamic enemy_holding/2.
+:- dynamic phase/1.
+:- dynamic gate_state/1.
+:- dynamic carrier_status/1.
+:- dynamic lantern_energy/1.
+:- dynamic turn/1.
+:- dynamic game_status/1.
+:- dynamic loss_reason/1.
+:- dynamic world_version/1.
+:- dynamic core_secured/0.
+:- dynamic core_recovered/0.
+:- dynamic captured/0.
+
+% ---------------------------------------------------------------------------
+% 初始化
+% ---------------------------------------------------------------------------
+
+reset_state :-
+    retractall(i_am_at(_)),
+    retractall(at(_, _)),
+    retractall(inventory(_)),
+    retractall(adversary_at(_, _)),
+    retractall(enemy_holding(_, _)),
+    retractall(phase(_)),
+    retractall(gate_state(_)),
+    retractall(carrier_status(_)),
+    retractall(lantern_energy(_)),
+    retractall(turn(_)),
+    retractall(game_status(_)),
+    retractall(loss_reason(_)),
+    retractall(world_version(_)),
+    retractall(core_secured),
+    retractall(core_recovered),
+    retractall(captured),
+    initial_player_location(Player),
+    assertz(i_am_at(Player)),
+    forall(initial_adversary_location(Enemy, Room),
+           assertz(adversary_at(Enemy, Room))),
+    forall(initial_item_location(Item, Room),
+           assertz(at(Item, Room))),
+    initial_lantern(Lantern),
+    assertz(inventory([])),
+    assertz(phase(race)),
+    assertz(gate_state(locked)),
+    assertz(carrier_status(unmarked)),
+    assertz(lantern_energy(Lantern)),
+    assertz(turn(0)),
+    assertz(game_status(running)),
+    assertz(loss_reason(none)),
+    assertz(world_version(0)).
+
+% ---------------------------------------------------------------------------
+% 背包：列表是唯一表示；重量通过 item_weight/2 计算
+% ---------------------------------------------------------------------------
+
+inventory_weight(Weight) :-
+    inventory(Items),
+    maplist(item_weight, Items, Weights),
+    sum_list(Weights, Weight).
+
+can_carry(Item) :-
+    item_weight(Item, ItemWeight),
+    inventory_weight(Current),
+    inventory_capacity(Capacity),
+    Current + ItemWeight =< Capacity.
+
+%% take_item(+Item) is semidet.
+% 仅执行状态变化；失败原因与文字输出由 player_actions/ui 处理。
+take_item(Item) :-
+    i_am_at(Room),
+    at(Item, Room),
+    can_carry(Item),
+    inventory(Items0),
+    retract(at(Item, Room)),
+    retract(inventory(Items0)),
+    assertz(inventory([Item|Items0])),
+    (   Item == star_core
+    ->  replace_phase_(recover)
+    ;   true
+    ),
+    bump_world_version.
+
+%% drop_item(+Item) is semidet.
+% 星核绑定玩家，不能通过普通 drop 命令丢弃。
+drop_item(Item) :-
+    Item \== star_core,
+    inventory(Items0),
+    select(Item, Items0, Items),
+    i_am_at(Room),
+    retract(inventory(Items0)),
+    assertz(inventory(Items)),
+    assertz(at(Item, Room)),
+    bump_world_version.
+
+%% consume_item(+Item) is semidet.
+% 灯油、护符等消耗品使用；规划相关效果由对应玩家动作另行更新。
+consume_item(Item) :-
+    inventory(Items0),
+    select(Item, Items0, Items),
+    retract(inventory(Items0)),
+    assertz(inventory(Items)).
+
+% ---------------------------------------------------------------------------
+% 玩家与对手状态修改
+% ---------------------------------------------------------------------------
+
+set_player_location(Room) :-
+    room(Room),
+    i_am_at(Old),
+    (   Room == Old
+    ->  true
+    ;   retract(i_am_at(Old)),
+        assertz(i_am_at(Room)),
+        bump_world_version
+    ).
+
+% 对手位置变化不递增版本，否则丙的缓存计划每回合都会失效。
+set_adversary_location(Enemy, Room) :-
+    valid_enemy_(Enemy),
+    room(Room),
+    retractall(adversary_at(Enemy, _)),
+    assertz(adversary_at(Enemy, Room)).
+
+valid_enemy_(thief).
+valid_enemy_(warden).
+
+set_phase(Phase) :-
+    memberchk(Phase, [race, recover]),
+    phase(Old),
+    (   Phase == Old
+    ->  true
+    ;   replace_phase_(Phase),
+        bump_world_version
+    ).
+
+replace_phase_(Phase) :-
+    retractall(phase(_)),
+    assertz(phase(Phase)).
+
+set_gate_state(State) :-
+    memberchk(State, [locked, open, sealed]),
+    gate_state(Old),
+    (   State == Old
+    ->  true
+    ;   replace_gate_state_(State),
+        bump_world_version
+    ).
+
+% 对手 seal_exit 使用此内部谓词，不递增玩家侧世界版本。
+replace_gate_state_(State) :-
+    retractall(gate_state(_)),
+    assertz(gate_state(State)).
+
+set_carrier_status(Status) :-
+    memberchk(Status, [marked, unmarked]),
+    carrier_status(Old),
+    (   Status == Old
+    ->  true
+    ;   replace_carrier_status_(Status),
+        bump_world_version
+    ).
+
+replace_carrier_status_(Status) :-
+    retractall(carrier_status(_)),
+    assertz(carrier_status(Status)).
+
+set_lantern_energy(Energy) :-
+    integer(Energy),
+    Energy >= 0,
+    retractall(lantern_energy(_)),
+    assertz(lantern_energy(Energy)).
+
+% 消耗一个普通回合；随机穿堂风由 player_actions.pl 额外处理。
+spend_turn :-
+    turn(Turn0),
+    Turn is Turn0 + 1,
+    retractall(turn(_)),
+    assertz(turn(Turn)),
+    lantern_energy(Old),
+    New is max(0, Old - 1),
+    set_lantern_energy(New).
+
+set_won :-
+    retractall(game_status(_)),
+    assertz(game_status(won)),
+    retractall(loss_reason(_)),
+    assertz(loss_reason(none)).
+
+set_loss(Reason) :-
+    retractall(game_status(_)),
+    assertz(game_status(lost)),
+    retractall(loss_reason(_)),
+    assertz(loss_reason(Reason)).
+
+bump_world_version :-
+    world_version(Old),
+    New is Old + 1,
+    retractall(world_version(_)),
+    assertz(world_version(New)).
+
+% ---------------------------------------------------------------------------
+% PDDL 快照与当前目标
+% ---------------------------------------------------------------------------
+
+current_goal([core_secured, warden_at(gatehouse)]) :-
+    phase(race),
+    !.
+current_goal([captured, core_recovered]) :-
+    phase(recover).
+
+legal_state_snapshot(Atoms) :-
+    exactly_one_(i_am_at(_)),
+    exactly_one_(adversary_at(thief, _)),
+    exactly_one_(adversary_at(warden, _)),
+    exactly_one_(phase(_)),
+    exactly_one_(gate_state(_)),
+    exactly_one_(carrier_status(_)),
+    findall(CoreAtom, core_atom_(CoreAtom), CoreAtoms),
+    require_one_core_(CoreAtoms),
+    CoreAtoms = [CoreAtom],
+    findall(link(From, To), path(From, _, To), Links),
+    vault_location(Vault),
+    exit_location(Exit),
+    i_am_at(Player),
+    adversary_at(thief, Thief),
+    adversary_at(warden, Warden),
+    phase(Phase),
+    phase_atom_(Phase, PhaseAtom),
+    gate_state(Gate),
+    gate_atom_(Gate, GateAtom),
+    carrier_status(Carrier),
+    carrier_atom_(Carrier, CarrierAtom),
+    captured_atoms_(CapturedAtoms),
+    append([ Links
+           , [vault_room(Vault), exit(Exit)]
+           , [player_at(Player), thief_at(Thief), warden_at(Warden)]
+           , [CoreAtom, PhaseAtom, GateAtom, CarrierAtom]
+           , CapturedAtoms
+           ], Atoms).
+
+core_atom_(core_at(Room)) :-
+    at(star_core, Room).
+core_atom_(player_has_core) :-
+    inventory(Items),
+    memberchk(star_core, Items).
+core_atom_(thief_holds_core) :-
+    enemy_holding(thief, star_core).
+core_atom_(core_secured) :-
+    core_secured.
+core_atom_(core_recovered) :-
+    core_recovered.
+
+require_one_core_([_]) :-
+    !.
+require_one_core_(CoreAtoms) :-
+    throw(error(state_invariant_error(core_ownership(CoreAtoms)), _)).
+
+phase_atom_(race, phase_race).
+phase_atom_(recover, phase_recover).
+
+gate_atom_(locked, exit_unsealed).
+gate_atom_(open, exit_unsealed).
+gate_atom_(sealed, exit_sealed).
+
+carrier_atom_(unmarked, carrier_unmarked).
+carrier_atom_(marked, carrier_marked).
+
+captured_atoms_([captured]) :-
+    captured,
+    !.
+captured_atoms_([]).
+
+exactly_one_(Goal) :-
+    findall(witness, Goal, Witnesses),
+    (   Witnesses = [witness]
+    ->  true
+    ;   throw(error(state_invariant_error(expected_exactly_one(Goal)), _))
+    ).
