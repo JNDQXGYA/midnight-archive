@@ -15,10 +15,9 @@
 
 main :-
     flag(failures, _, 0),
+    require_planner_,
     config:ensure_runtime_dir,
     config:project_path('adversary_domain.pddl', Domain),
-    config:planner_exe_report(Report),
-    format("~nplanner: ~q~n~n", [Report]),
     run_stale(Domain),
     run_unsolvable(Domain),
     run_bom(Domain),
@@ -120,6 +119,19 @@ read_first_bytes_(File, Bytes) :-
                        read_string(In, 3, Head),
                        close(In)),
     string_codes(Head, Bytes).
+
+
+% 没有配置规划器时，用清楚的话报错并退出（退出码 2，区别于测试失败的 1），
+% 而不是抛一个看不出原因的失败。
+require_planner_ :-
+    (   config:planner_exe(Exe)
+    ->  format("~nplanner: ~w~n", [Exe])
+    ;   format(user_error, "~nERROR: pyperplan not found.~n", []),
+        format(user_error, "  1) set PYPERPLAN_EXE to the pyperplan executable, or~n", []),
+        format(user_error, "  2) copy config.local.example.pl to config.local.pl and put the real path in it~n", []),
+        format(user_error, "  (see README.md, section 'Configure the planner')~n~n", []),
+        halt(2)
+    ).
 
 check(Goal, Name) :-
     (   catch(call(Goal), E, (format("  error: ~q~n", [E]), fail))
