@@ -15,6 +15,7 @@
 :- module(midnight_archive,
           [ start/0
           , start/1
+          , start/2
           , reset_game/0
           , run_commands/1
           ]).
@@ -22,10 +23,13 @@
 :- use_module(library(lists)).
 :- use_module(library(readutil), [read_line_to_string/2]).
 :- use_module(library(apply), [maplist/3]).
+:- use_module(library(random)).
 :- use_module(world).
 :- use_module(game_state).
 :- use_module(player_actions).
 :- use_module(planner_bridge).
+:- use_module(content).
+:- use_module(ui).
 
 %% start is det.
 %  交互式入口。启动时打印命令，满足课程对 start/0 的要求。
@@ -46,6 +50,25 @@ start(Commands) :-
     look,
     run_commands(Commands).
 
+%% start(+Seed) is det.
+%  固定随机种子后进入交互模式。穿堂风由 library(random) 产生，
+%  固定种子后同一命令序列得到同一结果，满足「通关记录可复现」的要求。
+start(Seed) :-
+    integer(Seed),
+    !,
+    set_random(seed(Seed)),
+    start.
+
+%% start(+Seed, +Commands) is det.
+%  固定种子 + 自动执行，用于生成可复现的 transcript。
+%  例：?- start(42, [take(brass_key), go(n), ...]).
+start(Seed, Commands) :-
+    integer(Seed),
+    is_list(Commands),
+    !,
+    set_random(seed(Seed)),
+    start(Commands).
+
 reset_game :-
     game_state:reset_state,
     planner_bridge:plan_cache_clear.
@@ -59,6 +82,7 @@ run_commands([quit|_]) :-
 run_commands([Command|Rest]) :-
     game_status(running),
     !,
+    ui:show_command_echo(Command),
     dispatch_(Command),
     run_commands(Rest).
 run_commands(_) :-
@@ -135,107 +159,42 @@ dispatch_(Command) :-
 
 print_outcome_(rejected(Reason)) :-
     !,
-    format("动作未执行（不消耗回合）：~w。~n", [Reason]).
-print_outcome_(completed(PlayerEvents, EnemyEvents)) :-
-    forall(member(Event, PlayerEvents), print_player_event_(Event)),
-    forall(member(Event, EnemyEvents), print_enemy_event_(Event)),
-    turn(Turn),
-    lantern_energy(Energy),
-    format("[回合 ~w；灯火 ~w]~n", [Turn, Energy]).
-
-print_player_event_(moved(From, To)) :-
-    format("你从 ~w 走到 ~w。~n", [From, To]).
-print_player_event_(took(Item)) :- format("取得 ~w。~n", [Item]).
-print_player_event_(dropped(Item)) :- format("放下 ~w。~n", [Item]).
-print_player_event_(unlocked) :- format("黄铜钥匙打开了撤离闸门。~n").
-print_player_event_(used_oil(Old, New)) :-
-    format("灯油让灯火从 ~w 恢复到 ~w。~n", [Old, New]).
-print_player_event_(used_charm) :- format("护符清除了你身上的追踪标记。~n").
-print_player_event_(escaped) :- format("你带着星核跨出档案馆。~n").
-print_player_event_(waited) :- format("你屏息等待了一回合。~n").
-print_player_event_(draft(Old, New)) :-
-    format("穿堂风骤然吹过，灯火从 ~w 降到 ~w！~n", [Old, New]).
-
-print_enemy_event_(enemy_action(Action)) :-
-    format("对手行动：~q。~n", [Action]).
-print_enemy_event_(invalid_action(Action)) :-
-    format("旧计划中的 ~q 已不合法，准备重规划。~n", [Action]).
-print_enemy_event_(replan(Reason)) :-
-    format("对手因 ~w 重新规划。~n", [Reason]).
-print_enemy_event_(fallback(Reason)) :-
-    format("规划不可用（~w），对手使用确定性回退。~n", [Reason]).
-print_enemy_event_(enemy_wait(Reason)) :-
-    format("对手本回合等待：~w。~n", [Reason]).
-print_enemy_event_(game_message(Message)) :-
-    format("~w~n", [Message]).
-print_enemy_event_(Event) :-
-    format("对手事件：~q。~n", [Event]).
-
-% ---------------------------------------------------------------------------
-% 最小文本界面
-% ---------------------------------------------------------------------------
-
-print_banner_ :-
-    format("~n========================================~n"),
-    format("星烛档案馆：午夜失窃~n"),
-    format("取回天文台的星核，打开撤离闸门并逃出去。~n"),
-    format("========================================~n").
-
-instructions :-
-    format("~n命令（look/status/inventory/map 不消耗回合）：~n"),
-    format("  go n|s|e|w   或 n/s/e/w    移动~n"),
-    format("  take ITEM / drop ITEM       拾取 / 放下~n"),
-    format("  use lamp_oil                恢复 4 点灯火（上限 12）~n"),
-    format("  use ward_charm              清除追踪标记~n"),
-    format("  unlock                      在 gatehouse 用黄铜钥匙开门~n"),
-    format("  escape                      持星核、开门后在 gatehouse 撤离~n"),
-    format("  wait                        等待一回合~n"),
-    format("  look / status / inventory / map~n"),
-    format("  instructions / quit~n").
-
-look :-
-    i_am_at(Room),
-    format("~n当前位置：~w。~n", [Room]),
-    findall(Item, at(Item, Room), Items),
-    (   Items == [] -> format("这里没有可拾取的物品。~n")
-    ;   format("地上的物品：~w。~n", [Items])
+    (   catch(reject_text(Reason, Text), _, fail)
+    ->  true
+    ;   format(atom(Text), '~w', [Reason])
     ),
-    findall(Direction-To, path(Room, Direction, To), Exits),
-    format("出口：~w。~n", [Exits]),
-    adversary_at(thief, Thief),
-    adversary_at(warden, Warden),
-    format("窃贼：~w；典狱长：~w。~n", [Thief, Warden]).
-
-status :-
+    format("  动作未执行（不消耗回合）：~w。~n", [Text]).
+print_outcome_(completed(PlayerEvents, EnemyEvents)) :-
+    ui:show_player_events(PlayerEvents),
+    ui:show_events(EnemyEvents),
     turn(Turn),
     lantern_energy(Energy),
-    phase(Phase),
-    gate_state(Gate),
-    carrier_status(Carrier),
-    game_status(Status),
-    format("~n回合=~w，灯火=~w，阶段=~w，闸门=~w，标记=~w，状态=~w。~n",
-           [Turn, Energy, Phase, Gate, Carrier, Status]).
+    format("~n  [回合 ~w · 灯火 ~w]~n", [Turn, Energy]).
 
-print_inventory_ :-
-    inventory(Items),
-    inventory_weight(Weight),
-    inventory_capacity(Capacity),
-    format("背包：~w；重量 ~w/~w。~n", [Items, Weight, Capacity]).
+% ---------------------------------------------------------------------------
+% 文本界面：实现全部委托给 ui.pl（负责人：丁）
+%
+%   原 v1 在甲侧直接打印中文，用于丁的界面完成前联调；现改为委托调用，
+%   谓词名与调用点保持不变，行为完全由 ui.pl 决定。
+%   ui.pl 的五个规定谓词之外，另加 show_banner/show_room/show_player_events/
+%   show_final 四个，覆盖甲侧原有的输出点。
+% ---------------------------------------------------------------------------
 
-print_map_ :-
-    format("~nvault — archive — atrium — observatory~n"),
-    format("                    |             |~n"),
-    format("                entrance — gallery — gatehouse~n").
+print_banner_ :- ui:show_banner.
+
+instructions :- ui:show_instructions.
+
+look :- ui:show_room.
+
+status :- ui:show_state.
+
+print_inventory_ :- ui:show_inventory.
+
+print_map_ :- ui:show_map.
 
 print_final_if_finished_ :-
     game_status(Status),
-    (   Status == won
-    ->  turn(Turn),
-        lantern_energy(Energy),
-        format("~n胜利：星核已安全带回！共用 ~w 回合，剩余灯火 ~w。~n",
-               [Turn, Energy])
-    ;   Status == lost
-    ->  loss_reason(Reason),
-        format("~n失败：~w。~n", [Reason])
-    ;   true
+    (   Status == running
+    ->  true
+    ;   ui:show_final
     ).

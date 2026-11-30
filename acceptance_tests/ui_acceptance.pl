@@ -1,0 +1,265 @@
+/*  acceptance_tests/ui_acceptance.pl -- 界面层与通关路线验收。负责人：丁。
+ *
+ *  运行（项目根目录）：
+ *      swipl -g "consult('acceptance_tests/ui_acceptance.pl'), run_acceptance, halt."
+ *  或进入 swipl：
+ *      ?- [acceptance_tests/ui_acceptance].
+ *      ?- run_acceptance.
+ *
+ *  与甲、丙的测试分工：
+ *      tests/unit/t_state.pl           甲的动态知识库不变量
+ *      tests/integration/              丙的桥接、执行、缓存、回退
+ *      acceptance_tests/               丁的界面渲染与端到端通关
+ *
+ *  本文件用真实 game_state 与真实规划器，不使用 mock。
+ *  通关项较慢（每局数秒），界面项很快；全部合计约 15 秒。
+ */
+
+:- prolog_load_context(directory, Here),
+   directory_file_path(Here, '../midnight_archive.pl', Entry),
+   load_files(Entry).
+
+:- use_module(library(lists)).
+:- use_module(library(apply)).
+:- use_module(library(random)).
+
+% ---------------------------------------------------------------------------
+% 入口
+% ---------------------------------------------------------------------------
+
+run_acceptance :-
+    banner,
+    checks(Checks),
+    run_checks(Checks, 0, 0, Passed, Failed),
+    banner,
+    (   Failed =:= 0
+    ->  format("  RESULT: ~w passed, 0 failed~n", [Passed])
+    ;   format("  RESULT: ~w passed, ~w FAILED~n", [Passed, Failed])
+    ),
+    banner.
+
+run_checks([], P, F, P, F).
+run_checks([Name-Goal|T], P0, F0, P, F) :-
+    % checks/1 是一个大项，各项里的同名变量会被共享；执行前 copy 一份。
+    copy_term(Name-Goal, FreshName-FreshGoal),
+    (   catch(call(FreshGoal), Error,
+              ( print_message(error, Error), fail ))
+    ->  format("  [PASS] ~w~n", [FreshName]),
+        P1 is P0 + 1, F1 = F0
+    ;   format("  [FAIL] ~w~n", [FreshName]),
+        P1 = P0, F1 is F0 + 1
+    ),
+    run_checks(T, P1, F1, P, F).
+
+banner :-
+    length(C, 74), maplist(=(0'=), C), atom_codes(A, C),
+    format("~n  ~w~n", [A]).
+
+% ---------------------------------------------------------------------------
+% 断言辅助
+% ---------------------------------------------------------------------------
+
+% 每项检查前重开一局：调用 midnight_archive:reset_game/0。
+% 这里不另定义同名谓词 —— 它会与模块导入冲突。
+
+% 输出里是否含某个 atom
+contains(Text, Atom) :-
+    atom_string(Atom, Needle),
+    sub_string(Text, _, _, _, Needle).
+
+% 捕获某谓词的输出
+captured(Goal, Text) :-
+    with_output_to(string(Text), call(Goal)).
+
+% 按终端显示列数计算宽度（汉字 2 列）
+display_cols(Text, Cols) :-
+    string_codes(Text, Codes),
+    foldl([C, A0, A]>>( ( C > 127 -> A is A0 + 2 ; A is A0 + 1 ) ), Codes, 0, Cols).
+
+% ---------------------------------------------------------------------------
+% 验收项
+% ---------------------------------------------------------------------------
+
+checks([
+
+% --- 命令表：课程要求 start. 必须先打印可用命令 --------------------------
+'instructions list every command syntax'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_instructions, S),
+      forall(content:command(_, Syntax, _, _), contains(S, Syntax)) ),
+
+'instructions list every group'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_instructions, S),
+      forall(content:command_group(_, Title), contains(S, Title)) ),
+
+'instructions mark turn cost'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_instructions, S),
+      contains(S, '耗 1 回合') ),
+
+% --- 平面图 --------------------------------------------------------------
+'map shows all seven rooms'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_map, S),
+      forall((world:room(R), content:room_title(R, T)), contains(S, T)) ),
+
+'map marks player position'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_map, S),
+      contains(S, '@') ),
+
+'map rows are uniform width'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_map, S),
+      split_string(S, "\n", "", Lines),
+      include([L]>>sub_string(L, _, _, _, "+---"), Lines, Rows),
+      Rows \== [],
+      maplist(display_cols, Rows, Cols),
+      sort(Cols, [_]) ),
+
+'map agrees with path/3'-
+    ( midnight_archive:reset_game,
+      captured(ui:map_selfcheck, S),
+      contains(S, 'OK') ),
+
+% --- 房间视图 ------------------------------------------------------------
+'room view lists description, items, exits, adversaries'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_room, S),
+      contains(S, '入口'),
+      contains(S, '黄铜钥匙'),
+      contains(S, '出口：'),
+      contains(S, '盗影') ),
+
+'room view follows player movement'-
+    ( midnight_archive:reset_game,
+      player_actions:perform(go(n), _),
+      captured(ui:show_room, S),
+      contains(S, '大厅') ),
+
+% --- 状态面板 ------------------------------------------------------------
+'state panel shows all fields'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_state, S),
+      forall(member(F, ['位置', '阶段', '灯火', '回合', '闸门', '标记',
+                        '背包', '对手', '局面']),
+             contains(S, F)) ),
+
+'state panel translates phase'-
+    ( midnight_archive:reset_game,
+      player_actions:perform(take(brass_key), _),
+      player_actions:perform(go(n), _),
+      player_actions:perform(go(e), _),
+      player_actions:perform(take(star_core), _),
+      game_state:phase(recover),
+      captured(ui:show_state, S),
+      contains(S, '追索') ),
+
+'lantern bar is twelve cells'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_state, S),
+      contains(S, '##########--') ),
+
+% --- 物品栏 --------------------------------------------------------------
+'inventory empty at start'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_inventory, S),
+      contains(S, '空（0 / 4）') ),
+
+'inventory lists items with weight'-
+    ( midnight_archive:reset_game,
+      player_actions:perform(take(brass_key), _),
+      captured(ui:show_inventory, S),
+      contains(S, '黄铜钥匙'),
+      contains(S, '1 / 4') ),
+
+% --- 事件翻译 ------------------------------------------------------------
+'all six adversary event types are rendered'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_events(
+          [ enemy_action(move_thief(vault, archive)),
+            invalid_action(take_core(vault)),
+            replan(player_took_core),
+            fallback(no_solution),
+            enemy_wait(no_legal_action),
+            game_message('灯芯噼啪响了一声。') ]), S),
+      contains(S, '盗影从库房潜行到档案室'),
+      contains(S, '已不合法'),
+      contains(S, '重新规划'),
+      contains(S, '确定性回退'),
+      contains(S, '按兵不动'),
+      contains(S, '灯芯噼啪响了一声') ),
+
+'unknown event is not swallowed'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_events([something_new(x)]), S),
+      contains(S, 'something_new') ),
+
+'player events are translated'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_player_events([moved(entrance, atrium), took(brass_key)]), S),
+      contains(S, '你从入口走到大厅'),
+      contains(S, '你取得黄铜钥匙') ),
+
+% --- 命令回显（transcript 必需） -----------------------------------------
+'command echo restores player syntax'-
+    ( midnight_archive:reset_game,
+      captured(ui:show_command_echo(go(n)), S1),
+      contains(S1, 'archive> go n'),
+      captured(ui:show_command_echo(take(brass_key)), S2),
+      contains(S2, 'take brass_key') ),
+
+% --- 端到端：胜利 --------------------------------------------------------
+'victory route wins with fixed seed'-
+    ( midnight_archive:reset_game,
+      set_random(seed(42)),
+      captured(midnight_archive:start(42,
+          [ take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
+            go(s), go(e), use(lamp_oil), unlock, escape ]), S),
+      game_state:game_status(won),
+      contains(S, '你跨出了档案馆'),
+      contains(S, '共 10 回合') ),
+
+'victory transcript is reproducible'-
+    ( midnight_archive:reset_game,
+      captured(midnight_archive:start(42,
+          [ take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
+            go(s), go(e), use(lamp_oil), unlock, escape ]), S1),
+      midnight_archive:reset_game,
+      captured(midnight_archive:start(42,
+          [ take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
+            go(s), go(e), use(lamp_oil), unlock, escape ]), S2),
+      S1 == S2 ),
+
+% --- 端到端：失败 --------------------------------------------------------
+'lantern failure is reported'-
+    ( midnight_archive:reset_game,
+      captured(midnight_archive:start(42,
+          [ go(e), go(w), go(e), go(w), go(e), go(w),
+            go(e), go(w), go(e), go(w), go(e), go(w) ]), S),
+      game_state:game_status(lost),
+      game_state:loss_reason(Reason),
+      Reason == lantern_empty,
+      contains(S, '灯火熄灭') ),
+
+'illegal move does not spend a turn'-
+    ( midnight_archive:reset_game,
+      player_actions:perform(go(n), _),
+      game_state:turn(T1),
+      % 大厅只有西、东、南三个出口，没有北
+      player_actions:perform(go(n), Outcome),
+      Outcome == rejected(no_path(n)),
+      game_state:turn(T2),
+      T1 =:= T2 ),
+
+% --- 边界：不存在的命令不给对手额外回合 ----------------------------------
+'unknown command is rejected without a turn'-
+    ( midnight_archive:reset_game,
+      game_state:turn(T1),
+      player_actions:perform(fly(away), Outcome),
+      Outcome = rejected(unknown_action(_)),
+      game_state:turn(T2),
+      T1 =:= T2 )
+
+]).
