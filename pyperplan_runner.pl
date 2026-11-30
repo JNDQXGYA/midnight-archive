@@ -35,8 +35,11 @@
 
 :- use_module(library(process)).
 :- use_module(library(readutil)).
+:- use_module(library(lists), [member/2]).
 :- use_module(library(pcre)).
 :- use_module(library(option)).
+:- use_module(library(time), [call_with_time_limit/2]).
+:- use_module(library(apply), [include/3, maplist/2, maplist/3]).
 
 %% run_pyperplan_soln(+Exe,+Domain,+Problem,-Actions) is det.
 run_pyperplan_soln(Exe, Domain, Problem, Actions) :-

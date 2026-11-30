@@ -1,1 +1,91 @@
-占位文件：最终必须替换为固定种子下真实成功通关的完整命令与输出。
+
+========================================
+星烛档案馆：午夜失窃
+取回天文台的星核，打开撤离闸门并逃出去。
+========================================
+
+命令（look/status/inventory/map 不消耗回合）：
+  go n|s|e|w   或 n/s/e/w    移动
+  take ITEM / drop ITEM       拾取 / 放下
+  use lamp_oil                恢复 4 点灯火（上限 12）
+  use ward_charm              清除追踪标记
+  unlock                      在 gatehouse 用黄铜钥匙开门
+  escape                      持星核、开门后在 gatehouse 撤离
+  wait                        等待一回合
+  look / status / inventory / map
+  instructions / quit
+
+当前位置：entrance。
+地上的物品：[brass_key]。
+出口：[n-atrium,e-gallery]。
+窃贼：vault；典狱长：archive。
+
+archive> 取得 brass_key。
+对手行动：move_thief(vault,archive)。
+[回合 1；灯火 9]
+
+当前位置：entrance。
+这里没有可拾取的物品。
+出口：[n-atrium,e-gallery]。
+窃贼：archive；典狱长：archive。
+
+archive> 你从 entrance 走到 atrium。
+对手行动：move_thief(archive,atrium)。
+[回合 2；灯火 8]
+
+当前位置：atrium。
+地上的物品：[lamp_oil]。
+出口：[w-archive,e-observatory,s-entrance]。
+窃贼：atrium；典狱长：archive。
+
+archive> 你从 atrium 走到 observatory。
+对手行动：move_thief(atrium,observatory)。
+[回合 3；灯火 7]
+
+当前位置：observatory。
+地上的物品：[star_core]。
+出口：[w-atrium,s-gallery]。
+窃贼：observatory；典狱长：archive。
+
+archive> 取得 star_core。
+对手行动：move_warden(archive,atrium)。
+[回合 4；灯火 6]
+
+当前位置：observatory。
+这里没有可拾取的物品。
+出口：[w-atrium,s-gallery]。
+窃贼：observatory；典狱长：atrium。
+
+archive> 你从 observatory 走到 gallery。
+穿堂风骤然吹过，灯火从 5 降到 4！
+对手行动：move_thief(observatory,gallery)。
+[回合 5；灯火 4]
+
+当前位置：gallery。
+地上的物品：[ward_charm]。
+出口：[w-entrance,n-observatory,e-gatehouse]。
+窃贼：gallery；典狱长：atrium。
+
+archive> 你从 gallery 走到 gatehouse。
+对手行动：move_thief(gallery,gatehouse)。
+[回合 6；灯火 3]
+
+当前位置：gatehouse。
+这里没有可拾取的物品。
+出口：[w-gallery]。
+窃贼：gatehouse；典狱长：atrium。
+
+archive> 黄铜钥匙打开了撤离闸门。
+对手行动：move_warden(atrium,observatory)。
+[回合 7；灯火 2]
+
+当前位置：gatehouse。
+这里没有可拾取的物品。
+出口：[w-gallery]。
+窃贼：gatehouse；典狱长：observatory。
+
+archive> 你带着星核跨出档案馆。
+[回合 8；灯火 1]
+
+胜利：星核已安全带回！共用 8 回合，剩余灯火 1。
+

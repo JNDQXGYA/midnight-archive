@@ -206,8 +206,9 @@ apply_atoms(+Old,+New)           % 只同步差量，且不递增 world_version
 写回后会用 `legal_state_snapshot/1` 重新取一次快照做自检，对不上就抛
 `world_sync_mismatch`。这样甲以后改状态表示会立刻炸在测试里。
 
-**甲落地 `apply_adversary_action/1` 之后**，把 `apply_atoms/2` 换成调用他的实现即可，
-其余不用动。
+甲的 `player_actions:perform/2,3` 已在每个有效消耗行动后调用
+`adversary_state:adversary_turn/1`；`escape` 获胜或灯火耗尽时不再调用对手。
+`midnight_archive:reset_game/0` 同时重置知识库并清空计划缓存。
 
 ---
 

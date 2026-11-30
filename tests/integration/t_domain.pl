@@ -16,7 +16,10 @@
  */
 
 :- use_module(library(pcre)).
+:- use_module(library(lists)).
 :- use_module('../../adversary_execution.pl').
+:- use_module(library(readutil), [read_file_to_string/3]).
+:- use_module(library(apply), [exclude/3, maplist/2, maplist/3]).
 :- use_module('../../config.pl').
 
 % 执行层认识的动作

@@ -4,7 +4,7 @@
 #      powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 #
 #  如果 swipl 不在 PATH 上，先设环境变量：
-#      $env:SWIPL = 'F:\new-desk\KnowlegeRepresent\tools\swipl\bin\swipl.exe'
+#      $env:SWIPL = 'C:\Program Files\swipl\bin\swipl.exe'
 #
 #  退出码：0 全部通过；1 有测试失败；2 环境没配好（找不到 swipl 或 pyperplan）。
 #  环境没配好时不会静默跳过任何一套，而是把话说清楚让人去装。
@@ -19,7 +19,7 @@ if (-not (Get-Command $swipl -ErrorAction SilentlyContinue)) {
     exit 2
 }
 
-$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game')
+$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game', 't_playthrough')
 $failed = @()
 $envErrors = @()
 
@@ -29,7 +29,8 @@ foreach ($s in $suites) {
     Write-Host ("=" * 60) -ForegroundColor DarkGray
     Write-Host " $s" -ForegroundColor Cyan
     Write-Host ("=" * 60) -ForegroundColor DarkGray
-    & $swipl -q -g "main, halt" $file
+    $goal = if ($s -eq 't_playthrough') { 'run_tests, halt' } else { 'main, halt' }
+    & $swipl -q -g $goal $file
     $code = $LASTEXITCODE
     if ($code -eq 2) { $envErrors += $s }
     elseif ($code -ne 0) { $failed += $s }

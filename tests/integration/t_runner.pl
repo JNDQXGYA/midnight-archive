@@ -12,6 +12,7 @@
 
 :- use_module('../../planner_bridge.pl').
 :- use_module('../../pyperplan_runner.pl').
+:- use_module(library(readutil), [read_file_to_codes/3]).
 
 main :-
     flag(failures, _, 0),

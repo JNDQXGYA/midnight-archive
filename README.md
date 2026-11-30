@@ -122,7 +122,7 @@ Pyperplan 的项目页面：<https://pypi.org/project/pyperplan/2.1/>
 
 ### 4. 运行游戏
 
-核心功能完成并联调通过后，统一从项目根目录启动：
+统一从项目根目录启动：
 
 ```bash
 swipl
@@ -133,13 +133,15 @@ swipl
 ?- start.
 ```
 
-可复现测试使用：
+也可用命令列表运行非交互路线（穿堂风仍按正常规则随机发生）：
 
 ```prolog
-?- start(42).
+?- start([take(brass_key), go(n), go(e), take(star_core),
+           go(s), go(e), unlock, escape]).
 ```
 
-当前骨架尚未提供上述谓词的可运行实现。
+确定性胜负回归使用 `tests/integration/t_playthrough.pl`；该测试仅关闭随机穿堂风，
+规划器、对手执行和真实知识库写回均使用正式实现。
 
 ## 已冻结的首版游戏约定
 

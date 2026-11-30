@@ -9,4 +9,4 @@
 local_override(planner_exe, 'C:/path/to/venv/Scripts/pyperplan.exe').
 
 % 例如本仓库作者本机：
-% local_override(planner_exe, 'F:/new-desk/KnowlegeRepresent/tools/venv/Scripts/pyperplan.exe').
+% local_override(planner_exe, 'C:/Users/YOUR_NAME/project/.venv/Scripts/pyperplan.exe').
