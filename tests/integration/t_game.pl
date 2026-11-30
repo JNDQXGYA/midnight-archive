@@ -17,6 +17,7 @@
 
 main :-
     flag(failures, _, 0),
+    require_planner_,
     format("~n[initial snapshot]~n"),
     test_initial,
     format("~n[adversary turn]~n"),
@@ -93,6 +94,19 @@ test_recover_plan :-
     check(( memberchk(capture_carrier(_), Plan) ), 'plan: contains capture_carrier'),
     length(Plan, N),
     check(N > 3, 'plan: capture needs several cooperation steps').
+
+
+% 没有配置规划器时，用清楚的话报错并退出（退出码 2，区别于测试失败的 1），
+% 而不是抛一个看不出原因的失败。
+require_planner_ :-
+    (   config:planner_exe(Exe)
+    ->  format("~nplanner: ~w~n", [Exe])
+    ;   format(user_error, "~nERROR: pyperplan not found.~n", []),
+        format(user_error, "  1) set PYPERPLAN_EXE to the pyperplan executable, or~n", []),
+        format(user_error, "  2) copy config.local.example.pl to config.local.pl and put the real path in it~n", []),
+        format(user_error, "  (see README.md, section 'Configure the planner')~n~n", []),
+        halt(2)
+    ).
 
 check(Goal, Name) :-
     (   catch(call(Goal), E, (format("  error: ~q~n", [E]), fail))
