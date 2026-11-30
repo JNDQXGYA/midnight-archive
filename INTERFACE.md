@@ -171,8 +171,15 @@ advance_plan(+Plan, -Rest)
 |---|---|---|
 | `plan(Actions)` | 有计划 | 校验首动作后执行一步 |
 | `no_solution` | 规划器正常跑完但无解 | 丢弃计划，走确定性回退，记 `fallback/1` 事件 |
-| `planner_error(no_planner, _)` | 没找到规划器 | 提示安装，走回退，**不得假装成功** |
+| `planner_error(no_planner, Message)` | 没找到规划器（双参数，见下方说明） | 提示安装，走回退，**不得假装成功** |
 | `planner_error(N, Msg)` | 规划器自身报错 | 记日志，走回退 |
+
+**两种 `planner_error` 形状，别混**（丁的 `content.pl` 已经兼容了两种，新代码按这个来）：
+
+- `solve_problem/3` 返回的 Outcome 是**双参数** `planner_error(Status, Message)`，`Status` 可能是整数退出码或原子 `timeout`；
+- 执行层发给界面的事件是**单参数** `fallback(planner_error(Status))`。
+
+另外：同一种规划器错误一局只播报一次（`no_planner` 刷屏的问题），拿到计划后标记会被清掉，所以"修好之后又坏"会重新提示。
 
 ### 3.1 执行层（adversary_execution.pl）
 

@@ -74,7 +74,11 @@ run_pyperplan_plan(Exe, Domain, Problem, Options, Outcome) :-
 invoke_(Exe, Domain, Problem, Status, Stderr) :-
     setup_call_cleanup(
         process_create(Exe, [Domain, Problem],
-                       [ stdout(null),
+                       [ % Pyperplan 内部遍历 Python 的 set，字符串哈希在每个进程里
+                         % 都不同，同一份 PDDL 可能选出不同的等价计划。固定种子后
+                         % 才能保证"同一条命令跑两次输出一致"（transcript 可复现）。
+                         environment(['PYTHONHASHSEED'='0']),
+                         stdout(null),
                          stderr(pipe(Err)),
                          process(PID)
                        ]),
