@@ -1,2 +1,337 @@
-% 房间、物品与剧情文本。负责人：丁。
-% TODO：由负责人在对应功能分支中实现并添加测试。
+/*  content.pl -- 剧情、房间与物品文本。负责人：丁。
+ *
+ *  分工边界：本文件只提供「给人看的文字」，不定义任何游戏状态、地图结构或规则。
+ *      房间集合与连接关系  -> world.pl        （甲）
+ *      物品重量与初始位置  -> world.pl        （甲）
+ *      动态状态与规则      -> game_state.pl   （甲）
+ *      玩家动作            -> player_actions.pl（甲）
+ *
+ *  因此本文件不出现 room/1、path/3、item_weight/2 这类结构谓词，
+ *  以免与甲的模块重复定义。所有谓词均以 content 模块导出，
+ *  ui.pl 通过 use_module(content) 使用。
+ *
+ *  另一项职责：把技术术语翻译成叙事语言。
+ *  对手动作名（move_thief、seal_exit……）来自乙的 PDDL 领域，
+ *  玩家看到的不应是 move_thief(vault,archive)，而是「盗影从库房潜行到档案室」。
+ */
+
+:- module(content,
+          [ game_title/1
+          , game_subtitle/1
+          , room_title/2
+          , room_desc/2
+          , item_title/2
+          , item_desc/2
+          , adversary_title/2
+          , phase_title/2
+          , gate_title/2
+          , carrier_title/2
+          , loss_title/2
+          , reject_text/2
+          , direction_title/2
+          , action_title/2
+          , player_event_text/2
+          , enemy_event_text/2
+          , command/4
+          , command_group/2
+          ]).
+
+% ---------------------------------------------------------------------------
+% 标题与开场
+% ---------------------------------------------------------------------------
+
+game_title('星烛档案馆：午夜失窃').
+
+game_subtitle('取回天文台的星核，打开撤离闸门并逃出去。').
+
+% ---------------------------------------------------------------------------
+% 房间（7 个，与 world:room/1 一一对应）
+% ---------------------------------------------------------------------------
+
+room_title(vault,       '库房').
+room_title(archive,     '档案室').
+room_title(atrium,      '大厅').
+room_title(observatory, '天文室').
+room_title(entrance,    '入口').
+room_title(gallery,     '长廊').
+room_title(gatehouse,   '闸门').
+
+room_desc(entrance,
+    '月光下的门槛。门房的灯还亮着，人却不在。').
+room_desc(atrium,
+    '大理石与尘土的冷圆厅，四条走廊向外呼吸。').
+room_desc(archive,
+    '书架爬进黑暗。第三排有一道空，刚被取走什么。').
+room_desc(vault,
+    '档案室之下，档案馆对自己保密的地方。空气里有矿石味，很静。').
+room_desc(observatory,
+    '裂开的穹顶敞向夜空。托架还留着余温，和一个形状。').
+room_desc(gallery,
+    '历任看守的画像，全都朝着同一扇东门。').
+room_desc(gatehouse,
+    '东侧的闸门。门后有日光——如果你能让它开。').
+
+% ---------------------------------------------------------------------------
+% 物品（4 件，与 world:item_weight/2 一一对应）
+% ---------------------------------------------------------------------------
+
+item_title(brass_key,  '黄铜钥匙').
+item_title(lamp_oil,   '灯油').
+item_title(ward_charm, '护符').
+item_title(star_core,  '星核').
+
+item_desc(brass_key,  '冰凉，沉重，只配一把锁。').
+item_desc(lamp_oil,   '恢复 4 点灯火。使用后消耗。').
+item_desc(ward_charm, '烧掉落在你身上的印记。使用后消耗。').
+item_desc(star_core,  '你来的理由。一旦拿起，就放不下。').
+
+% ---------------------------------------------------------------------------
+% 对手
+% ---------------------------------------------------------------------------
+
+adversary_title(thief,  '盗影').
+adversary_title(warden, '守夜人').
+
+% ---------------------------------------------------------------------------
+% 状态标签
+% ---------------------------------------------------------------------------
+
+phase_title(race,    '争夺 · 星核还无人认领').
+phase_title(recover, '追索 · 他们知道你带着它').
+
+gate_title(locked, '上锁').
+gate_title(open,   '已打开').
+gate_title(sealed, '被守夜人封锁').
+
+carrier_title(unmarked, '未标记').
+carrier_title(marked,   '已被标记 · 守夜人能找到你').
+
+loss_title(lantern_empty, '灯火熄灭，档案馆留下了你').
+loss_title(core_secured,  '星核被盗影送回了库房').
+loss_title(captured,      '守夜人抓住了你').
+loss_title(none,          '—').
+
+% ---------------------------------------------------------------------------
+% 动作被拒绝的原因 -> 中文
+%   原因项来自 player_actions.pl 的 reject_/1（见该文件 apply_command_/2）。
+%   非法命令不消耗回合，所以这套文案要写得让人一看就知道该怎么改。
+% ---------------------------------------------------------------------------
+
+reject_text(game_not_running, '游戏已经结束了').
+reject_text(unknown_direction(D), Text) :-
+    format(atom(Text), '没有「~w」这个方向，可用 n / s / e / w', [D]).
+reject_text(no_path(D), Text) :-
+    direction_title(D, DirName),
+    format(atom(Text), '~w边没有路', [DirName]).
+reject_text(unknown_item(I), Text) :-
+    format(atom(Text), '没有「~w」这件物品', [I]).
+reject_text(item_not_here(I), Text) :-
+    item_title(I, Name),
+    format(atom(Text), '这里没有~w', [Name]).
+reject_text(capacity_exceeded(Current, Weight, Capacity), Text) :-
+    format(atom(Text), '背不动：已带 ~w，这件 ~w，上限 ~w', [Current, Weight, Capacity]).
+reject_text(state_changed(I), Text) :-
+    item_title(I, Name),
+    format(atom(Text), '~w的状态刚刚变了，请重试', [Name]).
+reject_text(core_cannot_be_dropped, '星核一旦拿起就放不下').
+reject_text(not_holding(I), Text) :-
+    item_title(I, Name),
+    format(atom(Text), '你身上没有~w', [Name]).
+reject_text(not_at_exit, '你必须站在闸门处').
+reject_text(need_brass_key, '你需要黄铜钥匙').
+reject_text(gate_already_open, '闸门已经开了').
+reject_text(lantern_full, '灯火已经满了').
+reject_text(carrier_not_marked, '你身上没有标记').
+reject_text(not_usable(I), Text) :-
+    item_title(I, Name),
+    format(atom(Text), '~w不能这样使用', [Name]).
+reject_text(need_star_core, '你还没有拿到星核').
+reject_text(gate_not_open, '闸门还锁着，先用 unlock 打开').
+reject_text(lantern_empty, '灯火已尽').
+reject_text(unknown_action(C), Text) :-
+    format(atom(Text), '无法识别「~w」，输入 instructions 查看命令', [C]).
+reject_text(Reason, Text) :-
+    format(atom(Text), '~w', [Reason]).
+
+direction_title(n, '北').
+direction_title(s, '南').
+direction_title(e, '东').
+direction_title(w, '西').
+
+% ---------------------------------------------------------------------------
+% PDDL 动作名 -> 中文（供事件描述与报告引用）
+% ---------------------------------------------------------------------------
+
+action_title(move_thief,       '盗影移动').
+action_title(move_warden,      '守夜人移动').
+action_title(take_core,        '夺取星核').
+action_title(secure_core,      '星核入库').
+action_title(mark_carrier,     '标记携带者').
+action_title(seal_exit,        '封锁出口').
+action_title(capture_carrier,  '抓捕携带者').
+
+% ---------------------------------------------------------------------------
+% 玩家事件 -> 叙事文本
+%   事件项来自 player_actions:perform/3 的 completed(PlayerEvents, _)。
+% ---------------------------------------------------------------------------
+
+player_event_text(moved(From, To), Text) :-
+    room_title(From, A), room_title(To, B),
+    format(atom(Text), '你从~w走到~w。', [A, B]).
+
+player_event_text(took(Item), Text) :-
+    item_title(Item, Name),
+    format(atom(Text), '你取得~w。', [Name]).
+
+player_event_text(dropped(Item), Text) :-
+    item_title(Item, Name),
+    format(atom(Text), '你放下了~w。', [Name]).
+
+player_event_text(unlocked, '黄铜钥匙转动，撤离闸门开了。').
+
+player_event_text(used_oil(Old, New), Text) :-
+    format(atom(Text), '灯油让灯火从 ~w 回到 ~w。', [Old, New]).
+
+player_event_text(used_charm, '护符烧尽，身上的印记消失了。').
+
+player_event_text(escaped, '你带着星核跨出档案馆。').
+
+player_event_text(waited, '你屏息等了一回合。').
+
+player_event_text(draft(Old, New), Text) :-
+    format(atom(Text), '穿堂风骤然吹过，灯火从 ~w 降到 ~w。', [Old, New]).
+
+player_event_text(Event, Text) :-
+    format(atom(Text), '~w', [Event]).
+
+% ---------------------------------------------------------------------------
+% 对手事件 -> 叙事文本
+%
+%   六个事件项由丙的 adversary_execution.pl 输出（见 INTERFACE.md 第 4 节）。
+%   enemy_action/1 内部是乙的 PDDL 动作，参数是房间名，这里逐个翻译。
+% ---------------------------------------------------------------------------
+
+enemy_event_text(enemy_action(move_thief(From, To)), Text) :-
+    room_title(From, A), room_title(To, B),
+    format(atom(Text), '盗影从~w潜行到~w。', [A, B]).
+
+enemy_event_text(enemy_action(move_warden(From, To)), Text) :-
+    room_title(From, A), room_title(To, B),
+    format(atom(Text), '守夜人从~w走到~w。', [A, B]).
+
+enemy_event_text(enemy_action(take_core(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '盗影在~w抢先夺走了星核。', [Where]).
+
+enemy_event_text(enemy_action(secure_core(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '盗影把星核锁进了~w。', [Where]).
+
+enemy_event_text(enemy_action(mark_carrier(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '盗影在~w认出了你，留下追踪印记。', [Where]).
+
+enemy_event_text(enemy_action(seal_exit(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人封住了~w。', [Where]).
+
+enemy_event_text(enemy_action(capture_carrier(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人在~w抓住了你。', [Where]).
+
+enemy_event_text(invalid_action(Action), Text) :-
+    action_text(Action, Label),
+    format(atom(Text), '计划中的「~w」在当前局面已不合法，旧计划作废。', [Label]).
+
+enemy_event_text(replan(Reason), Text) :-
+    replan_text(Reason, Why),
+    format(atom(Text), '对手重新规划：~w', [Why]).
+
+enemy_event_text(fallback(Reason), Text) :-
+    fallback_text(Reason, Why),
+    format(atom(Text), '规划不可用，对手改为确定性回退：~w', [Why]).
+
+enemy_event_text(enemy_wait(Reason), Text) :-
+    wait_text(Reason, Why),
+    format(atom(Text), '对手本回合按兵不动：~w', [Why]).
+
+enemy_event_text(game_message(Message), Text) :-
+    format(atom(Text), '~w', [Message]).
+
+enemy_event_text(Event, Text) :-
+    format(atom(Text), '~w', [Event]).
+
+% 动作项 -> 「动作名(参数)」的短标签
+% action_title 放进条件里：遇到未登记的 functor 时退回原始 term，而不是让整条
+% invalid_action 事件翻译失败。
+action_text(Action, Label) :-
+    (   compound(Action),
+        Action =.. [Functor|Args],
+        action_title(Functor, Title)
+    ->  atomic_list_concat(Args, ',', Joined),
+        format(atom(Label), '~w(~w)', [Title, Joined])
+    ;   format(atom(Label), '~w', [Action])
+    ).
+
+replan_text(player_took_core,
+    '玩家已经取得星核，目标由「抢先入库」改为「封锁并抓捕」。').
+replan_text(world_changed, '世界状态发生变化。').
+replan_text(plan_exhausted, '原计划已经走完。').
+replan_text(plan_invalid, '原计划失效。').
+replan_text(Reason, Text) :-
+    format(atom(Text), '~w。', [Reason]).
+
+fallback_text(no_solution, '规划器报告该局面无解。').
+fallback_text(no_planner, '本机找不到 Pyperplan，对手无法规划。').
+fallback_text(planner_error(Reason), Text) :-
+    planner_error_text(Reason, Text).
+fallback_text(planner_error(Status, Message), Text) :-
+    format(atom(Text), '规划器出错（~w）：~w。', [Status, Message]).
+fallback_text(Reason, Text) :-
+    format(atom(Text), '~w。', [Reason]).
+
+planner_error_text(no_planner, '本机找不到 Pyperplan，对手无法规划').
+planner_error_text(Other, Text) :-
+    format(atom(Text), '规划器出错：~w', [Other]).
+
+wait_text(no_legal_action, '当前没有合法动作。').
+wait_text(adversary_failed, '对手回合执行失败。').
+wait_text(adversary_runtime_error, '对手回合出现运行时错误。').
+wait_text(Reason, Text) :-
+    format(atom(Text), '~w。', [Reason]).
+
+% ---------------------------------------------------------------------------
+% 命令表
+%
+%   四列：分组、玩家实际敲的语法、说明、是否消耗回合。
+%   语法必须与 midnight_archive:words_command_/2 的解析规则一致：
+%     go n|s|e|w  或单独 n/s/e/w；take/drop/use + 物品；其余为单词命令。
+%
+%   命令若有增减，只改这里；ui:show_instructions/0 只负责排版。
+% ---------------------------------------------------------------------------
+
+command(move, 'n / s / e / w',        '向北 / 南 / 东 / 西移动一格', yes).
+command(move, 'go n',                 '同上，完整写法',              yes).
+
+command(look, 'look',                 '查看当前房间',                no).
+command(look, 'map',                  '画出档案馆平面图',            no).
+command(look, 'status',               '查看完整状态',                no).
+command(look, 'inventory',            '查看背包与负重',              no).
+
+command(item, 'take ITEM',            '拾取本房间的物品',            yes).
+command(item, 'drop ITEM',            '放下物品（星核不能放下）',    yes).
+command(item, 'use lamp_oil',         '恢复 4 点灯火（上限 12）',    yes).
+command(item, 'use ward_charm',       '清除追踪标记',                yes).
+
+command(goal, 'unlock',               '在闸门用黄铜钥匙开门',        yes).
+command(goal, 'escape',               '持星核、门开后在闸门撤离',    yes).
+command(goal, 'wait',                 '原地等待一回合',              yes).
+
+command(help, 'instructions / help',  '显示本命令表',                no).
+command(help, 'quit / halt',          '退出游戏',                    no).
+
+command_group(move, '移动').
+command_group(look, '查看（不消耗回合）').
+command_group(item, '物品').
+command_group(goal, '目标').
+command_group(help, '其他').
