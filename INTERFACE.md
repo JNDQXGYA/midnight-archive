@@ -26,36 +26,50 @@ legal_state_snapshot([ player_at(entrance),
                        ... ]).
 ```
 
-### 1.2 需要冻结的谓词
+### 1.2 甲内部事实 → 快照原子
 
-| Prolog 事实 | 含义 | 取值 |
+左列是甲在自己知识库里怎么存（**命名自由，按甲的实现来**），右列是 `legal_state_snapshot/1`
+必须输出的原子名——**右列一律以乙的 `adversary_domain.pddl` 为准，不能自创。**
+
+| 甲内部事实（示例） | 含义 | 快照里必须输出 |
 |---|---|---|
-| `i_am_at(L)` | 玩家位置 | 房间名 |
-| `adversary_at(thief, L)` / `adversary_at(warden, L)` | 对手位置 | 房间名 |
-| `at(Item, L)` | 地面物品（桥上只关心 `star_core`） | `star_core` |
-| `inventory(List)` | 玩家背包（有顺序、可重复计算重量） | 物品名列表 |
-| `phase(P)` | 阶段 | `race` / `recover` |
-| `gate_state(S)` | 闸门 | `locked` / `open` / `sealed` |
-| `carrier_status(S)` | 玩家是否被标记 | `unmarked` / `marked` |
-| `enemy_holding(thief, star_core)` | 盗影持核 | 0 元事实 |
-| `core_secured` | 星核已被送回库房 | 0 元事实 |
-| `core_recovered` | 星核已被夺回 | 0 元事实 |
-| `lantern_energy(N)` / `turn(N)` | 灯火、回合 | 整数，**不进 PDDL** |
-| `world_version(N)` | 规划相关状态版本 | 整数 |
+| `i_am_at(L)` | 玩家位置 | `player_at(L)` |
+| `adversary_at(thief, L)` | 盗影位置 | `thief_at(L)` |
+| `adversary_at(warden, L)` | 守夜人位置 | `warden_at(L)` |
+| `at(star_core, L)` | 星核在地面 | `core_at(L)` |
+| `inventory(List)` | 玩家背包 | 不进 PDDL；持核时补 `player_has_core` |
+| `phase(race)` | 阶段 | `phase_race`（0 元原子） |
+| `phase(recover)` | 阶段 | `phase_recover`（0 元原子） |
+| `gate_state(locked)` 或 `gate_state(open)` | 闸门 | `exit_unsealed` |
+| `gate_state(sealed)` | 闸门 | `exit_sealed` |
+| `carrier_status(unmarked)` | 标记 | `carrier_unmarked` |
+| `carrier_status(marked)` | 标记 | `carrier_marked` |
+| `enemy_holding(thief, star_core)` | 盗影持核 | `thief_holds_core` |
+| `core_secured` | 星核已送回库房 | `core_secured` |
+| `core_recovered` | 星核已被夺回 | `core_recovered` |
+| `carrier_captured`（若甲单独记） | 已抓捕 | `captured` |
+| `path(A, _, B)`（双向展开） | 地图连接 | `link(A,B)` 与 `link(B,A)` |
+| 地图常量：闸门、库房 | 房间属性 | `exit(gatehouse)`、`vault_room(vault)` |
+| `lantern_energy(N)` / `turn(N)` | 灯火、回合 | **不进 PDDL** |
+| `world_version(N)` | 规划相关状态版本 | **不进快照**（桥接层直接读） |
 
-### 1.3 快照的映射规则（桥接层照此实现，甲只需保证事实名）
+两个容易搞错的地方：
 
-| 快照原子 | PDDL 原子 |
-|---|---|
-| `player_at(L)` | `(at_player L)` |
-| `thief_at(L)` / `warden_at(L)` | `(at_thief L)` / `(at_warden L)` |
-| `core_at(L)` | `(at_core L)` |
-| `phase(P)` | `(phase P)` |
-| `gate(S)` | `(gate S)` |
-| `carrier(S)` | `(carrier S)` |
-| `thief_holds_core` | `(thief_holds_core)` |
-| `core_secured` / `core_recovered` | 同名 0 元谓词 |
-| `link(A,B)` | `(link A B)` |
+- 乙的模型里闸门只有 `exit_unsealed` / `exit_sealed` 两态，**没有 locked 与 open 的区分**。
+  玩家用钥匙开锁是 Prolog 侧的动作，对对手的规划只体现为"门没被封住"，所以 `locked` 和 `open`
+  在快照里都是 `exit_unsealed`。
+- 阶段、标记不要以复合项出现在快照里（`phase(race)` 是甲的内部写法），快照里必须是 0 元原子
+  `phase_race` / `carrier_marked`。
+
+### 1.3 快照原子到 PDDL 文本的渲染
+
+这一步几乎是恒等的，`planner_bridge:render_problem/2` 就是照这个规则打印：
+
+- 有参数：`thief_at(vault)` → `(thief_at vault)`
+- 无参数：`phase_race` → `(phase_race)`
+
+注意是**外层括号 + 参数用空格**，不是 `thief_at(vault)` 这种 Prolog 写法——后者 pyperplan 会报
+`ParseError: not a structure`。（`.soln` 计划文件反而是 `(move c1 l2 l3)` 这种形式，别搞混。）
 
 **不进入 PDDL 的东西**：灯火、回合数、背包内容、物品重量、钥匙与护符的持有状态。这些只在 Prolog 里影响玩家能不能动，不影响对手怎么规划。
 
@@ -63,6 +77,7 @@ legal_state_snapshot([ player_at(entrance),
 
 - 玩家移动、拿/放物品、开锁、用护符、阶段切换、闸门状态变化、标记状态变化 → **递增 `world_version`**
 - 对手自己执行完一个动作 → **不递增**，改用 `advance_plan/2` 把缓存计划的第一步丢掉
+- 例外：`locked → open` 在对手模型里没有区别（快照里都是 `exit_unsealed`），不需要递增，否则白白触发一次重规划；只有 `sealed → open`（即玩家用钥匙解除封锁）才递增
 - 灯火和回合变化 → **不递增**（它们不进 PDDL）
 
 理由：如果对手自己的动作也递增版本，缓存每回合都会失效，计划缓存就成了摆设。
