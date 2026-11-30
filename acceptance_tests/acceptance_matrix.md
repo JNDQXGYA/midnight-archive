@@ -80,13 +80,36 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 走 `entrance→atrium→observatory` 与走 `entrance→gallery→observatory`
 都是 2 步，顺路取灯油不增加路程，却把容错从 2 点提到 5 点。
 
-### B. 失败路线
+### B. 失败路线（2026-11-30 实测，`PYTHONHASHSEED=0`）
 
-| # | 类型 | 触发方式 | 实测 |
+| # | 类型 | 触发方式 | 实测结论 |
 |---|---|---|---|
-| B1 | `lantern_empty` | 在 entry 与 gallery 之间来回 12 次 | 通过：`loss_reason(lantern_empty)`，界面显示「灯火熄灭，档案馆留下了你」 |
-| B2 | `captured` | 取核后停在原地，等盗影标记 + 守夜人封锁后抓捕 | 需现场演示；丙的 `t_game` 已验证 `capture_carrier` 需完整协作链 |
-| B3 | `core_secured` | 全程不动，让盗影抢先取核送回库房 | 需现场演示；默认计划本身即该目标 |
+| B1 | `lantern_empty` | 在入口与长廊之间来回 12 次 | **稳定通过**：`loss_reason(lantern_empty)`，界面显示「灯火熄灭，档案馆留下了你」 |
+| B2 | `captured` | 取核后停在原地，等盗影标记 + 守夜人封锁闸门后抓捕 | **可触发，但取决于种子**。7 个种子里只有 3 和 7 走完完整链路，其余 5 个都在守夜人赶到前灯火归零 |
+| B3 | `core_secured` | 全程不动，让盗影抢先取核送回库房 | **当前参数下不可达**（见下方推导） |
+
+**B2 可用的演示命令**（种子 3 或 7 均成功，实测种子 3）：
+
+```prolog
+start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
+          wait, wait, wait, use(lamp_oil), wait, wait, wait, wait, wait, wait]).
+```
+
+链路实测顺序：盗影 `mark_carrier`（回合 8）→ 守夜人 `seal_exit`（回合 9）→ 守夜人移动到玩家所在房间（回合 10–11）→ `capture_carrier`（回合 12）。
+
+**B3 为何不可达**
+
+| 项 | 数值 |
+|---|---|
+| 盗影完成 `take_core` 后返回库房并 `secure_core` 所需动作数 | 8（3 步去 + 1 取 + 3 步回 + 1 入库） |
+| 两个对手交替行动，实际所需回合 | ≈ 12 |
+| 玩家必须先花 2 回合取钥匙与灯油 | +2 |
+| 合计最少回合 | 14 |
+| 灯火总供给 | 10（初始）+ 4（灯油）= 14 |
+| 14 回合后的灯火 | 0 → 立即判 `lantern_empty` |
+
+即使一次穿堂风都不触发，灯火也会在第 14 回合恰好归零，而 `player_actions.pl` 在
+`spend_turn` 之后先判灯火再判其它，所以 `core_secured` 永远没有机会先成立。
 
 ### C. 随机性与可复现
 
@@ -138,9 +161,11 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 
 ## 七、待组内处理
 
-| # | 内容 | 责任 | 说明 |
-|---|---|---|---|
-| 1 | 灯火平衡 | 全组 | 最短通关 8 回合、初始 10 点，容错 2 点，20% 穿堂风下约半数运行会失败。建议初始灯火提到 12 或穿堂风降到 10% |
-| 2 | 规划器确定性 | 丙 | 在启动 pyperplan 时固定 `PYTHONHASHSEED=0`（`process_create/3` 的 `environment/1` 选项），否则固定种子也无法复现 |
-| 3 | `mark_carrier` 前置条件 | 乙 | INTERFACE.md §2.2 遗留问题：要求同房间，实际只在玩家停下时可能触发 |
-| 4 | 报告与展示 | 丁 | 两张图、报告整合、10 分钟彩排 |
+| # | 内容 | 责任 | 证据 | 建议改法 |
+|---|---|---|---|---|
+| 1 | 初始灯火偏低 | 甲（需全组同意） | B3 数学上不可达；B2 七个种子里只有两个能走完；最短通关路线也有一半概率失败 | `world.pl` 的 `initial_lantern/1` 由 10 改为 12，或 `player_actions.pl` 的穿堂风概率由 0.20 改为 0.10 |
+| 2 | 规划器不确定性 | 丙 | 固定 `start(42, ...)` 后两次运行，守夜人路径仍不同；加 `PYTHONHASHSEED=0` 后逐字节一致 | 在 `process_create/3` 的选项里加 `environment([\'PYTHONHASHSEED\'=0])`，post_fork 兼容性需实测 |
+| 3 | 无规划器时每回合刷提示 | 丙 | 干净环境下 10 回合打印 10 次「规划不可用」 | `adversary_execution.pl` 里对同一原因做去重，每局只报一次 |
+| 4 | `mark_carrier` 前置条件 | 乙 | INTERFACE.md §2.2 遗留：要求盗影与玩家同房间，实际只在玩家停下时可能触发 | 改为相邻投射（前置用 `link(?loc, ?playerloc)`），需同步改 `adversary_execution.pl` 的 `preconditions/2` |
+| 5 | 交付包缺安装指引 | 丁 | 评分者机器无 pyperplan 时，40 分的 PDDL 部分无法体现 | 提供一键安装脚本 + 报告「如何运行」段落写明前置依赖 |
+| 6 | 报告与展示 | 丁 | 均未完成 | 两张图已就绪；报告整合与 10 分钟彩排待做 |
