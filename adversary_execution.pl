@@ -24,11 +24,17 @@
           , preconditions/2
           , effect/3
           , distances/3
+          , reset_planner_marks/0
           ]).
 
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(planner_bridge).
+
+:- dynamic last_planner_error_/1.
+
+% 同一种规划器错误（通常是"找不到 pyperplan"）只播报一次，
+% 不然一局会刷十遍。拿到计划后清空，所以"好了又坏"会重新提示。
 
 % ---------------------------------------------------------------------------
 % 动作模型（必须与 adversary_domain.pddl 保持一致）
@@ -182,7 +188,8 @@ adversary_turn(Atoms0, Options, Events, Atoms) :-
 replan_turn_(Atoms0, Options, Version, Key, Prefix, Events, Atoms) :-
     solve_(Atoms0, Options, Outcome),
     (   Outcome = plan([Head|Tail])
-    ->  (   legal_action(Atoms0, Head)
+    ->  (   retractall(last_planner_error_(_)),
+            legal_action(Atoms0, Head)
         ->  apply_action(Atoms0, Head, Atoms),
             plan_cache_store(Version, Key, Tail),
             append(Prefix, [enemy_action(Head)], Events)
@@ -198,11 +205,26 @@ replan_turn_(Atoms0, Options, Version, Key, Prefix, Events, Atoms) :-
     ->  append(Prefix, [fallback(no_solution)], P1),
         fallback_turn_(Atoms0, Options, P1, Events, Atoms)
     ;   Outcome = planner_error(Status, _)
-    ->  append(Prefix, [fallback(planner_error(Status))], P1),
+    ->  planner_error_events_(Status, Prefix, P1),
         fallback_turn_(Atoms0, Options, P1, Events, Atoms)
     ;   Atoms = Atoms0,
         append(Prefix, [enemy_wait(unknown_outcome)], Events)
     ).
+
+% 同一个原因只报一次：第一回合说清楚，之后安静地走回退动作。
+planner_error_events_(Status, Prefix, Events) :-
+    (   last_planner_error_(Status)
+    ->  Events = Prefix
+    ;   assertz(last_planner_error_(Status)),
+        append(Prefix, [fallback(planner_error(Status))], Events)
+    ).
+
+%% reset_planner_marks is det.
+%  让"规划器不可用"这类提示重新播报一次。甲在 reset_game/0 里、或者
+%  adversary_state 在每局第一次对手行动时调用它，语义就是"每局报一次"，
+% 而不是"每个 swipl 进程只报一次"。
+reset_planner_marks :-
+    retractall(last_planner_error_(_)).
 
 fallback_turn_(Atoms0, Options, Prefix, Events, Atoms) :-
     (   fallback_action(Atoms0, Options, Action),
