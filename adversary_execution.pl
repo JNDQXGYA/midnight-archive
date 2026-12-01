@@ -24,6 +24,7 @@
           , preconditions/2
           , effect/3
           , distances/3
+          , reset_planner_marks/0
           ]).
 
 :- use_module(library(apply)).
@@ -217,6 +218,13 @@ planner_error_events_(Status, Prefix, Events) :-
     ;   assertz(last_planner_error_(Status)),
         append(Prefix, [fallback(planner_error(Status))], Events)
     ).
+
+%% reset_planner_marks is det.
+%  让"规划器不可用"这类提示重新播报一次。甲在 reset_game/0 里、或者
+%  adversary_state 在每局第一次对手行动时调用它，语义就是"每局报一次"，
+% 而不是"每个 swipl 进程只报一次"。
+reset_planner_marks :-
+    retractall(last_planner_error_(_)).
 
 fallback_turn_(Atoms0, Options, Prefix, Events, Atoms) :-
     (   fallback_action(Atoms0, Options, Action),
