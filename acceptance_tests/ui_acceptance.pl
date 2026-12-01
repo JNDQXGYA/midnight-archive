@@ -15,6 +15,8 @@
  *  通关项较慢（每局数秒），界面项很快；全部合计约 15 秒。
  */
 
+:- use_module(library(filesex), [directory_file_path/3]).
+
 :- prolog_load_context(directory, Here),
    directory_file_path(Here, '../midnight_archive.pl', Entry),
    load_files(Entry).
@@ -22,6 +24,7 @@
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(random)).
+:- use_module(library(yall)).
 
 % ---------------------------------------------------------------------------
 % 入口

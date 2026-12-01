@@ -13,7 +13,7 @@
 #   export PATH="/d/SWI-Prolog/bin:$PATH"
 
 # 1. 界面与端到端验收（23 项，约 15 秒）
-PYTHONHASHSEED=0 swipl -g "consult('acceptance_tests/ui_acceptance.pl'), run_acceptance, halt."
+swipl -g "consult('acceptance_tests/ui_acceptance.pl'), run_acceptance, halt."
 
 # 2. 甲与丙的集成测试（6 套）
 powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
@@ -21,10 +21,9 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 
 预期：第 1 条输出 `RESULT: 23 passed, 0 failed`；第 2 条输出 `ALL PASS (6 suites)`。
 
-> **`PYTHONHASHSEED=0` 是必须的。** Pyperplan 内部的集合遍历顺序受 Python
-> 哈希随机化影响，不固定时同一局会得到不同（但同样合法）的对手路径，
-> 导致 transcript 不可复现。这是丙的规划器调用层可以进一步处理的问题，
-> 详见第六节。
+> 2026-12-01 起不再需要手动设置 `PYTHONHASHSEED`：丙在 `pyperplan_runner.pl` 的
+> `process_create/3` 里加了 `environment(['PYTHONHASHSEED'='0'])`，
+> 同一命令连跑 6 次输出 md5 完全相同（此前 5 次里有 3 次不同）。
 
 ---
 
@@ -117,7 +116,9 @@ start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
 |---|---|
 | `start(42, Commands)` 两次运行 | 逐字节一致（161 行） |
 | 穿堂风概率 | 20%/消耗回合，实测 A5、A10 各触发一次 |
-| 规划器稳定性 | 需 `PYTHONHASHSEED=0`，否则对手路径会变（同种子也可能不同） |
+| 规划器稳定性 | **已解决**：`pyperplan_runner.pl` 内置 `PYTHONHASHSEED=0`，同一命令连跑 6 次 md5 全部相同，无需外部设置 |
+| 无规划器时的输出 | **已解决**：同一错误一局只播报一次（原先 10 回合刷 10 行，现为 1 行，对手照常走回退） |
+| 跨局残留 | **已解决**（`dd770df`）：`adversary_state:adversary_turn/1` 在 `turn(1)` 时调用 `reset_planner_marks/0`；实测同一进程连跑两局，提示正好 2 行，每局一行 |
 
 ---
 
@@ -161,11 +162,14 @@ start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
 
 ## 七、待组内处理
 
-| # | 内容 | 责任 | 证据 | 建议改法 |
+状态更新于 2026-12-01：丙的 `e592bb4` 已合并进 `QLxie`，第 2、3 项关闭。
+
+| # | 内容 | 责任 | 状态 | 说明 |
 |---|---|---|---|---|
-| 1 | 初始灯火偏低 | 甲（需全组同意） | B3 数学上不可达；B2 七个种子里只有两个能走完；最短通关路线也有一半概率失败 | `world.pl` 的 `initial_lantern/1` 由 10 改为 12，或 `player_actions.pl` 的穿堂风概率由 0.20 改为 0.10 |
-| 2 | 规划器不确定性 | 丙 | 固定 `start(42, ...)` 后两次运行，守夜人路径仍不同；加 `PYTHONHASHSEED=0` 后逐字节一致 | 在 `process_create/3` 的选项里加 `environment([\'PYTHONHASHSEED\'=0])`，post_fork 兼容性需实测 |
-| 3 | 无规划器时每回合刷提示 | 丙 | 干净环境下 10 回合打印 10 次「规划不可用」 | `adversary_execution.pl` 里对同一原因做去重，每局只报一次 |
-| 4 | `mark_carrier` 前置条件 | 乙 | INTERFACE.md §2.2 遗留：要求盗影与玩家同房间，实际只在玩家停下时可能触发 | 改为相邻投射（前置用 `link(?loc, ?playerloc)`），需同步改 `adversary_execution.pl` 的 `preconditions/2` |
-| 5 | 交付包缺安装指引 | 丁 | 评分者机器无 pyperplan 时，40 分的 PDDL 部分无法体现 | 提供一键安装脚本 + 报告「如何运行」段落写明前置依赖 |
-| 6 | 报告与展示 | 丁 | 均未完成 | 两张图已就绪；报告整合与 10 分钟彩排待做 |
+| 1 | 初始灯火偏低 | 甲（需全组同意） | **待定** | B3 数学上不可达；B2 七个种子里只有两个能走完；最短通关路线也有一半概率失败。建议 `initial_lantern` 10→12，或穿堂风 0.20→0.10 |
+| 2 | 规划器不确定性 | 丙 | **已解决**（`e592bb4`） | `pyperplan_runner.pl` 的 `process_create/3` 已加 `environment(['PYTHONHASHSEED'='0'])`；实测不设任何环境变量连跑 6 次，md5 全部相同 |
+| 3 | 无规划器时每回合刷提示 | 丙 | **已解决**（`e592bb4`） | `adversary_execution.pl` 加 `last_planner_error_/1` 去重；实测 10 回合从 10 行降到 1 行，对手照常走回退（17 次动作） |
+| 4 | 规划器错误标记跨局残留 | 丙 | **已解决**（`dd770df`） | 未改甲的文件：`adversary_execution` 导出 `reset_planner_marks/0`，由 `adversary_state:adversary_turn/1` 在 `turn(1)` 时调用。实测同进程两局共 2 行提示，`t_execution` 另补 3 项检查 |
+| 5 | `mark_carrier` 前置条件 | 乙 | **已定：保持同房间** | PDDL 与运行时均要求盗影和玩家同房间，拒绝相邻投射。移动玩家也可进入盗影所在房间；报告须说明可标记窗口、路线和调度的限制 |
+| 6 | 交付包缺安装指引 | 丁 | **待办** | 评分者机器无 pyperplan 时，40 分的 PDDL 部分无法体现 |
+| 7 | 报告与展示 | 丁 | **待办** | 两张图已就绪；报告整合与 10 分钟彩排待做 |

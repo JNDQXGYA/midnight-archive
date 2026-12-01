@@ -37,6 +37,12 @@
 %% adversary_turn(-Events) is det.
 %  从甲的知识库取快照 → 求解/用缓存 → 执行一步 → 把结果写回甲的知识库。
 adversary_turn(Events) :-
+    % 每局第一次对手行动（turn = 1）时清掉"规划器不可用"的播报标记，
+    % 这样同一个 swipl 进程里连开两局，两局各自都会提示一次。
+    (   game_state:turn(1)
+    ->  adversary_execution:reset_planner_marks
+    ;   true
+    ),
     game_state:legal_state_snapshot(Atoms0),
     game_state:current_goal(Goal),
     game_state:world_version(Version),

@@ -1,7 +1,9 @@
 # 实际运行时抓捕记录（验收矩阵 B2）
 
-运行目录：仓库根目录。环境：SWI-Prolog 11.0.1、Python 3.11.9、pyperplan 2.1，
-`PYTHONHASHSEED=0`；`SWIPL` 与 `PYPERPLAN_EXE` 已指向本机对应可执行文件。
+这是 `e592bb4` 将哈希种子固定到运行时之前留下的实测记录。运行目录为仓库根目录；
+环境为 SWI-Prolog 11.0.1、Python 3.11.9、pyperplan 2.1，`PYTHONHASHSEED=0`；
+`SWIPL` 与 `PYPERPLAN_EXE` 已指向本机对应可执行文件。当前重放命令见同目录 README，
+它不再要求外部设置哈希种子。
 
 ```powershell
 $env:PYTHONHASHSEED = '0'

@@ -26,6 +26,8 @@ main :-
     test_turn_no_solution,
     format("~n[turn: cached plan reused]~n"),
     test_turn_cache,
+    format("~n[planner warning once]~n"),
+    test_planner_warning_once,
     flag(failures, F, F),
     (   F =:= 0
     ->  format("~nALL PASS~n")
@@ -143,6 +145,25 @@ test_turn_cache :-
     check(E2 == [enemy_action(move_thief(archive,atrium))],
           'cache: second turn reuses the stored tail instead of replanning'),
     check(memberchk(thief_at(atrium), Atoms2), 'cache: cached step really executed').
+
+% 同一个规划器错误只报一次；reset_planner_marks 之后重新报一次。
+% 对应丁在 open_issues 1.4 里发现的"标记跨局残留"。
+test_planner_warning_once :-
+    plan_cache_clear,
+    reset_planner_marks,
+    base_atoms(Atoms0),
+    Options = [ version(31), goal([thief_holds_core]), fallback_target(archive),
+                outcome(planner_error(no_planner, 'no pyperplan')) ],
+    adversary_turn(Atoms0, Options, E1, _),
+    adversary_turn(Atoms0, Options, E2, _),
+    check(memberchk(fallback(planner_error(no_planner)), E1),
+          'warning: first failure is reported'),
+    check(\+ memberchk(fallback(planner_error(no_planner)), E2),
+          'warning: second failure in the same game is silent'),
+    reset_planner_marks,
+    adversary_turn(Atoms0, Options, E3, _),
+    check(memberchk(fallback(planner_error(no_planner)), E3),
+          'warning: reported again after the mark is reset').
 
 check(Goal, Name) :-
     (   catch(call(Goal), E, (format("  error: ~q~n", [E]), fail))

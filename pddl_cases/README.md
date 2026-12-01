@@ -65,9 +65,10 @@ UI 关键输出、集成测试核验的 `enemy_action(mark_carrier(...))`、`sea
 `loss_reason(captured)`。在已设置 `SWIPL` 和 `PYPERPLAN_EXE` 的 PowerShell 环境中，可从仓库根目录重跑：
 
 ```powershell
-$env:PYTHONHASHSEED = '0'
 & $env:SWIPL -q -g "use_module(midnight_archive), midnight_archive:start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core), wait, wait, wait, use(lamp_oil), wait, wait, wait, wait, wait, wait]), halt"
 ```
+
+运行时会在启动 Pyperplan 时固定 `PYTHONHASHSEED=0`，因此不需要在外部环境设置它。
 
 ## 连续三角色回合演示
 
