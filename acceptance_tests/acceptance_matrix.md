@@ -170,6 +170,6 @@ start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
 | 2 | 规划器不确定性 | 丙 | **已解决**（`e592bb4`） | `pyperplan_runner.pl` 的 `process_create/3` 已加 `environment(['PYTHONHASHSEED'='0'])`；实测不设任何环境变量连跑 6 次，md5 全部相同 |
 | 3 | 无规划器时每回合刷提示 | 丙 | **已解决**（`e592bb4`） | `adversary_execution.pl` 加 `last_planner_error_/1` 去重；实测 10 回合从 10 行降到 1 行，对手照常走回退（17 次动作） |
 | 4 | 规划器错误标记跨局残留 | 丙 | **已解决**（`dd770df`） | 未改甲的文件：`adversary_execution` 导出 `reset_planner_marks/0`，由 `adversary_state:adversary_turn/1` 在 `turn(1)` 时调用。实测同进程两局共 2 行提示，`t_execution` 另补 3 项检查 |
-| 5 | `mark_carrier` 前置条件 | 乙 | **待定** | INTERFACE.md §2.2 遗留：要求盗影与玩家同房间，实际只在玩家停下时可能触发。可改相邻投射，或在报告「局限」里说明 |
+| 5 | `mark_carrier` 前置条件 | 乙 | **已定：保持同房间** | PDDL 与运行时均要求盗影和玩家同房间，拒绝相邻投射。移动玩家也可进入盗影所在房间；报告须说明可标记窗口、路线和调度的限制 |
 | 6 | 交付包缺安装指引 | 丁 | **待办** | 评分者机器无 pyperplan 时，40 分的 PDDL 部分无法体现 |
 | 7 | 报告与展示 | 丁 | **待办** | 两张图已就绪；报告整合与 10 分钟彩排待做 |
