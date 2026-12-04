@@ -6,7 +6,13 @@ JC4002 Knowledge Representation 四人小组项目。项目目标是使用 SWI-P
 
 ## 当前状态
 
-当前分支已包含乙负责的 PDDL 领域、默认问题和独立规划测试。Prolog 游戏核心、规划器运行时集成与文字界面仍为骨架，因此项目尚不能按完整游戏运行。
+四条线已完成并联调：Prolog 游戏核心与动态知识库、PDDL 领域与三套规划测试、Pyperplan 运行时集成与容错、文字界面与验收测试。
+
+- `start.` 可从头玩到通关，`start(42, Commands)` 用于生成可复现的运行记录；
+- `transcript.txt` 是固定种子下的真实通关记录（10 回合，盗影与守夜人全程按 PDDL 计划行动）；
+- `acceptance_tests/` 的 23 项界面与端到端验收、`tests/` 的六套集成测试均通过。
+
+仍需完成：`report.pdf`、10 分钟展示材料、非 Windows 环境测试与最终 ZIP 打包。
 
 ## 成员与职责
 
