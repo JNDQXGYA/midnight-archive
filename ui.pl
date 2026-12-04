@@ -33,6 +33,7 @@
           , show_player_events/1
           , show_events/1
           , show_command_echo/1
+          , show_move/0
           , show_final/0
           ]).
 
@@ -176,6 +177,14 @@ adversaries_ :-
     ;   atomic_list_concat(Parts, '，', Joined),
         format("  对手：~w。~n", [Joined])
     ).
+
+%% show_move is det.
+%  移动之后的完整视图：平面图在上，房间详情在下。
+%  只在玩家真的换了房间时由 midnight_archive:dispatch_/1 调用；
+%  拿取、使用、开锁等原地动作仍然只显示房间，避免输出被地图灌满。
+show_move :-
+    show_map,
+    show_room.
 
 % ===========================================================================
 % 4. show_map/0 -- ASCII 平面图

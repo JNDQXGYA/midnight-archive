@@ -141,6 +141,18 @@ checks([
       captured(ui:show_room, S),
       contains(S, '大厅') ),
 
+% 移动后应连地图一起刷新；原地动作（take/use/unlock）不应重复整张图
+'move refreshes the floor plan'-
+    ( midnight_archive:reset_game,
+      captured(midnight_archive:start(42, [go(n)]), S),
+      contains(S, '@ = 你'),
+      contains(S, '【大厅】') ),
+
+'stationary action does not redraw the map'-
+    ( midnight_archive:reset_game,
+      captured(midnight_archive:start(42, [take(brass_key)]), S),
+      \+ contains(S, '@ = 你') ),
+
 % --- 状态面板 ------------------------------------------------------------
 'state panel shows all fields'-
     ( midnight_archive:reset_game,

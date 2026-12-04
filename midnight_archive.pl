@@ -153,7 +153,11 @@ dispatch_(Command) :-
                             escape, wait])
     ->  perform(Command, Outcome),
         print_outcome_(Outcome),
-        (   game_status(running) -> look ; true )
+        (   game_status(running)
+        ->  % 移动后连地图一起刷新（丁的 ui:show_move/0），原地动作只报房间
+            (   Command = go(_) -> ui:show_move ; look )
+        ;   true
+        )
     ;   format("无法识别命令：~q。~n", [Command])
     ).
 
