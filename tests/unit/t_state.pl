@@ -42,7 +42,7 @@ test(initial_inventory_and_numbers) :-
     reset_state,
     inventory([]),
     inventory_weight(0),
-    lantern_energy(10),
+    lantern_energy(12),
     turn(0),
     world_version(0),
     game_status(running).
@@ -102,7 +102,7 @@ test(spend_turn_does_not_invalidate_plan) :-
     reset_state,
     spend_turn,
     turn(1),
-    lantern_energy(9),
+    lantern_energy(11),
     world_version(0).
 
 test(gate_and_carrier_changes_increment_version) :-

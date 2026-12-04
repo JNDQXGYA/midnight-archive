@@ -31,7 +31,7 @@ test(invalid_action_does_not_spend_turn) :-
     game_state:lantern_energy(Energy),
     game_state:world_version(Version),
     assertion(Turn == 0),
-    assertion(Energy == 10),
+    assertion(Energy == 12),
     assertion(Version == 0).
 
 test(real_victory_route) :-
@@ -44,7 +44,7 @@ test(real_victory_route) :-
     game_state:lantern_energy(Energy),
     assertion(Status == won),
     assertion(Turn == 8),
-    assertion(Energy == 2),
+    assertion(Energy == 4),
     assertion(\+ game_state:captured),
     assertion(\+ game_state:core_secured),
     % escape 是终局，不允许对手再行动。
@@ -55,7 +55,7 @@ test(real_victory_route) :-
 
 test(real_lantern_failure_route) :-
     reset_game,
-    repeat_command_(wait, 10, Commands),
+    repeat_command_(wait, 12, Commands),
     run_commands_(Commands),
     game_state:game_status(Status),
     game_state:loss_reason(Reason),
@@ -63,7 +63,7 @@ test(real_lantern_failure_route) :-
     game_state:lantern_energy(Energy),
     assertion(Status == lost),
     assertion(Reason == lantern_empty),
-    assertion(Turn == 10),
+    assertion(Turn == 12),
     assertion(Energy == 0).
 
 run_commands_([]).
