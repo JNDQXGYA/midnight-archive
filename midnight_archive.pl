@@ -17,6 +17,7 @@
           , start/1
           , start/2
           , reset_game/0
+          , reset_game/1
           , run_commands/1
           ]).
 
@@ -33,9 +34,19 @@
 
 %% start is det.
 %  交互式入口。启动时打印命令，满足课程对 start/0 的要求。
+%  每次都换一个随机种子：地图布局、物品位置、对手起点都会不同。
 start :-
-    reset_game,
+    random_between(1, 999983, Seed),
+    start_interactive_(Seed).
+
+%% start_interactive_(+Seed) is det.
+%  交互模式的公共部分：设种子 -> 按该种子摆图 -> 打印横幅与命令 -> 进循环。
+%  种子同时决定地图和穿堂风，所以同一 seed 的可复现性覆盖到「图长什么样」。
+start_interactive_(Seed) :-
+    set_random(seed(Seed)),
+    reset_game(random),
     print_banner_,
+    format("  本局种子 ~w（地图与穿堂风均由它决定；要复现请输入 start(~w).）~n", [Seed, Seed]),
     instructions,
     look,
     repl_.
@@ -56,8 +67,7 @@ start(Commands) :-
 start(Seed) :-
     integer(Seed),
     !,
-    set_random(seed(Seed)),
-    start.
+    start_interactive_(Seed).
 
 %% start(+Seed, +Commands) is det.
 %  固定种子 + 自动执行，用于生成可复现的 transcript。
@@ -69,8 +79,16 @@ start(Seed, Commands) :-
     set_random(seed(Seed)),
     start(Commands).
 
+%% reset_game is det.
+%  固定布局重开一局。测试与 transcript 依赖固定的房间与起点。
 reset_game :-
-    game_state:reset_state,
+    reset_game(fixed).
+
+%% reset_game(+Layout) is det.
+%  Layout = fixed | random。random 时房间换位、起点与物品重新散落，
+%  具体摆法由调用前已设好的随机种子决定。
+reset_game(Layout) :-
+    game_state:reset_state(Layout),
     planner_bridge:plan_cache_clear.
 
 run_commands([]) :-

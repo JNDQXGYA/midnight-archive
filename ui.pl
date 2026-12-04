@@ -211,8 +211,6 @@ show_map :-
     map_row_1(R1), draw_row_(R1, Player),
     draw_links_([42, 57]),
     map_row_2(R2), draw_row_(R2, Player),
-    draw_links_([57]),
-    map_row_3(R3), draw_row_(R3, Player),
     format("~n  @ = 你~n", []).
 
 map_row_1([vault-       (6,  none, none),
@@ -220,10 +218,10 @@ map_row_1([vault-       (6,  none, none),
            atrium-      (36, none, down),
            observatory- (51, none, down)]).
 
+% 闸门在长廊东侧（与 world:pos_edge/3 的 p6--e--p7 一致）
 map_row_2([entrance- (36, up, none),
-           gallery-  (51, up, down)]).
-
-map_row_3([gatehouse- (51, up, none)]).
+           gallery-  (51, up, none),
+           gatehouse-(66, none, none)]).
 
 draw_row_(RowSpec, Player) :-
     row_edges_(RowSpec, top),
@@ -517,10 +515,9 @@ drawn_adjacent_(A, B) :- map_row_adjacent_(A, B).
 drawn_adjacent_(A, B) :- map_column_adjacent_(A, B).
 
 map_row_adjacent_(R1, R2) :-
-    ( map_row_1(Rs) ; map_row_2(Rs) ; map_row_3(Rs) ),
+    ( map_row_1(Rs) ; map_row_2(Rs) ),
     nth0(I, Rs, R1-_), I2 is I + 1, nth0(I2, Rs, R2-_).
 
-% 上下两排之间画了竖线连接的三处
+% 上下两排之间画了竖线连接的两处
 map_column_adjacent_(atrium, entrance).
 map_column_adjacent_(observatory, gallery).
-map_column_adjacent_(gallery, gatehouse).
