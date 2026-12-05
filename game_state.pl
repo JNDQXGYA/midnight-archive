@@ -43,6 +43,9 @@
           , set_won/0
           , set_loss/1
           , bump_world_version/0
+          , all_state_facts/1
+          , clear_state/0
+          , restore_state/1
           ]).
 
 :- use_module(library(lists)).
@@ -363,3 +366,73 @@ exactly_one_(Goal) :-
     ->  true
     ;   throw(error(state_invariant_error(expected_exactly_one(Goal)), _))
     ).
+
+% ---------------------------------------------------------------------------
+% 快照支持（给 history.pl 用）
+%
+% 回退需要「读全部状态 / 清空 / 逐条写回」。这些操作不放进公开接口表，
+% 而是集中成三个谓词，这样 history 不必知道内部有哪十几个动态事实，
+% 也不会因为导出表太长而失控。
+% ---------------------------------------------------------------------------
+
+%% all_state_facts(-Facts) is det.
+all_state_facts(Facts) :-
+    findall(F, state_fact_(F), Facts).
+
+state_fact_(i_am_at(R))          :- i_am_at(R).
+state_fact_(at(I, R))            :- at(I, R).
+state_fact_(inventory(Is))       :- inventory(Is).
+state_fact_(adversary_at(W, R))  :- adversary_at(W, R).
+state_fact_(enemy_holding(W, I)) :- enemy_holding(W, I).
+state_fact_(phase(P))            :- phase(P).
+state_fact_(gate_state(G))       :- gate_state(G).
+state_fact_(carrier_status(C))   :- carrier_status(C).
+state_fact_(lantern_energy(E))   :- lantern_energy(E).
+state_fact_(turn(T))             :- turn(T).
+state_fact_(game_status(S))      :- game_status(S).
+state_fact_(loss_reason(R))      :- loss_reason(R).
+state_fact_(world_version(V))    :- world_version(V).
+state_fact_(core_secured)        :- core_secured.
+state_fact_(core_recovered)      :- core_recovered.
+state_fact_(captured)            :- captured.
+
+%% clear_state is det.
+clear_state :-
+    retractall(i_am_at(_)),
+    retractall(at(_, _)),
+    retractall(inventory(_)),
+    retractall(adversary_at(_, _)),
+    retractall(enemy_holding(_, _)),
+    retractall(phase(_)),
+    retractall(gate_state(_)),
+    retractall(carrier_status(_)),
+    retractall(lantern_energy(_)),
+    retractall(turn(_)),
+    retractall(game_status(_)),
+    retractall(loss_reason(_)),
+    retractall(world_version(_)),
+    retractall(core_secured),
+    retractall(core_recovered),
+    retractall(captured).
+
+%% restore_state(+Facts) is det.
+restore_state(Facts) :-
+    clear_state,
+    forall(member(F, Facts), assert_state_fact_(F)).
+
+assert_state_fact_(i_am_at(R))          :- assertz(i_am_at(R)).
+assert_state_fact_(at(I, R))            :- assertz(at(I, R)).
+assert_state_fact_(inventory(Is))       :- assertz(inventory(Is)).
+assert_state_fact_(adversary_at(W, R))  :- assertz(adversary_at(W, R)).
+assert_state_fact_(enemy_holding(W, I)) :- assertz(enemy_holding(W, I)).
+assert_state_fact_(phase(P))            :- assertz(phase(P)).
+assert_state_fact_(gate_state(G))       :- assertz(gate_state(G)).
+assert_state_fact_(carrier_status(C))   :- assertz(carrier_status(C)).
+assert_state_fact_(lantern_energy(E))   :- assertz(lantern_energy(E)).
+assert_state_fact_(turn(T))             :- assertz(turn(T)).
+assert_state_fact_(game_status(S))      :- assertz(game_status(S)).
+assert_state_fact_(loss_reason(R))      :- assertz(loss_reason(R)).
+assert_state_fact_(world_version(V))    :- assertz(world_version(V)).
+assert_state_fact_(core_secured)        :- assertz(core_secured).
+assert_state_fact_(core_recovered)      :- assertz(core_recovered).
+assert_state_fact_(captured)            :- assertz(captured).

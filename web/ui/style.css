@@ -79,6 +79,27 @@ header .sub {
   padding: 7px 16px;
 }
 
+/* 页头右侧按钮组：回退 / 再来一局 / 查看规则 */
+.head-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 次要按钮：平时低调，不适合抢「查看规则」的注意力 */
+.ghost-btn {
+  padding: 7px 14px;
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.ghost-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: #4a5262;
+}
+
 /* ---------- 规则弹层 ---------- */
 
 .rules-modal {
@@ -378,6 +399,8 @@ main {
 .log-body .entry { padding: 2px 0; }
 .log-body .entry.cmd { color: var(--gold); }
 .log-body .entry.bad { color: var(--danger); }
+/* 系统提示（新开一局、已回退）：比正文暗一档，不抢戏 */
+.log-body .entry.meta { color: #6f737d; font-size: 12px; }
 
 /* 穿堂风预告：红色，比普通日志更醒目 —— 它是玩家要做决策的信号 */
 .log-body .entry.draft {

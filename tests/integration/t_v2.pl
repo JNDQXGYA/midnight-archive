@@ -23,6 +23,7 @@
 :- use_module(library(plunit)).
 :- use_module(library(lists)).
 :- use_module('../../midnight_archive.pl').
+:- use_module('../../history.pl').
 
 :- initialization(require_planner_, main).
 
@@ -385,6 +386,43 @@ test(v2_draft_prediction_never_contradicts_the_blow) :-
             Pairs),
     assertion(\+ memberchk(yes-no, Pairs)),   % 预告了却没吹
     assertion(\+ memberchk(no-yes, Pairs)).   % 没预告却吹了
+
+% ---------------------------------------------------------------------------
+% 14. 回退（演示用）：快照 / 还原必须把对手层一起带回上一回合
+%
+%  这一条是回退功能的护栏。回退如果只还原 game_state，
+%  界面会倒回去但盗影还记着上一回合的定身/位置 —— 那种 bug 比没有回退更糟。
+% ---------------------------------------------------------------------------
+
+test(v2_undo_restores_both_sides) :-
+    reset_game(v2),
+    history:clear_history,
+    game_state:lantern_energy(L0),
+    game_state:adversary_at(thief, Thief0),
+    history:snapshot,
+    % 走一步：灯火、回合、玩家位置、盗影位置都会变
+    player_actions:perform(go(e), [draft(false)], _),
+    game_state:lantern_energy(L1),
+    game_state:turn(T1),
+    assertion(history:can_undo),
+    assertion(L1 < L0),
+    % 回退
+    history:undo,
+    game_state:lantern_energy(L2),
+    game_state:turn(T2),
+    game_state:adversary_at(thief, Thief2),
+    assertion(L2 =:= L0),
+    assertion(T2 =:= 0),
+    assertion(Thief2 == Thief0),      % 对手位置也退回去了
+    assertion(\+ history:can_undo).    % 只剩一张底片，用完就空
+
+test(v2_undo_with_empty_history_is_noop) :-
+    reset_game(v2),
+    history:clear_history,
+    game_state:turn(T0),
+    history:undo,                     % 没有快照时不应报错、也不应改动状态
+    game_state:turn(T1),
+    assertion(T0 =:= T1).
 
 :- end_tests(v2).
 

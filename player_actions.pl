@@ -16,6 +16,9 @@
           , perform/3
           , draft_incoming/0
           , reset_draft/0
+          , all_draft_facts/1
+          , clear_draft_state/0
+          , restore_draft_state/1
           ]).
 
 :- use_module(library(lists)).
@@ -362,3 +365,18 @@ check_adversary_loss_ :-
     ->  set_loss(captured)
     ;   true
     ).
+
+
+%% all_draft_facts(-Facts) is det.
+all_draft_facts(Facts) :-
+    ( draft_pending_ -> Facts = [draft_pending] ; Facts = [] ).
+
+%% clear_draft_state is det.
+clear_draft_state :-
+    retractall(draft_pending_).
+
+%% restore_draft_state(+Facts) is det.
+restore_draft_state(Facts) :-
+    clear_draft_state,
+    forall(member(F, Facts),
+           ( F == draft_pending -> assertz(draft_pending_) ; true )).

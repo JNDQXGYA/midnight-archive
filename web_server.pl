@@ -37,6 +37,7 @@
 :- use_module(world).
 :- use_module(content).
 :- use_module(player_actions).
+:- use_module(history).
 
 % 当前这一局用的随机种子。每局重开时换一个，随状态一起发给前端，
 % 这样玩家看到「这局输了」时能记下种子，用 start(Seed, [...]) 复现。
@@ -50,6 +51,7 @@
 :- http_handler(root(api/rules),   api_rules,   []).
 :- http_handler(root(api/command), api_command, []).
 :- http_handler(root(api/reset),   api_reset,   []).
+:- http_handler(root(api/undo),    api_undo,    []).
 :- http_handler(root(.),           serve_ui,    [prefix]).
 
 % ---------------------------------------------------------------------------
@@ -205,7 +207,14 @@ api_command(_Request) :-
 run_command(CmdAtom) :-
     atom_string(CmdAtom, Line),
     (   catch(midnight_archive:parse_command_(Line, Command), _, fail)
-    ->  (   catch(with_output_to(string(Output),
+    ->  % 只在「按下去之前」拍快照：这样回退一次正好回到上一步操作前。
+        % 查询类命令（look / status / map …）不消耗回合、也不改状态，
+        % 给它们压栈只会让「回退」变成连按好几下都没反应。
+        (   consuming_command_(Command)
+        ->  catch(history:snapshot, _, true)
+        ;   true
+        ),
+        (   catch(with_output_to(string(Output),
                   midnight_archive:dispatch_(Command)),
                   Error,
                   ( print_message(error, Error), fail ))
@@ -221,6 +230,17 @@ run_command(CmdAtom) :-
                     , output: '无法识别的命令'
                     })
     ).
+
+%% consuming_command_(+Command) is semidet.
+%  只有会推进回合的命令才值得存快照。这张表必须与 player_actions 里
+%  dispatch_/1 的执行分支保持一致。
+consuming_command_(go(_)).
+consuming_command_(take(_)).
+consuming_command_(drop(_)).
+consuming_command_(use(_)).
+consuming_command_(unlock).
+consuming_command_(escape).
+consuming_command_(wait).
 
 %% api_reset(+Request) is det.
 %  POST 后重开一局。不传 seed 就随机挑一个（每局不同）；
@@ -240,7 +260,19 @@ api_reset(Request) :-
     retractall(current_seed_(_)),
     assertz(current_seed_(Seed)),
     midnight_archive:reset_game(v2_random),
+    % 新的一局不能继承上一局的回退栈，否则按一下「回退」会跳回上一局。
+    history:clear_history,
+    % 开局先存一张底片，这样第一步操作之后也能退回到开局状态。
+    catch(history:snapshot, _, true),
     reply_state(_{ ok: true, seed: Seed }).
+
+%% api_undo(+Request) is det.
+%  回退一步（演示用）。没有任何快照时原样返回当前状态，不报错 ——
+%  按钮那边已经按 canUndo 禁用了，这里多做一层保险。
+api_undo(_Request) :-
+    catch(history:undo, Error,
+          ( print_message(error, Error), true )),
+    reply_state(_{ ok: true, output: '已回退一步。' }).
 
 % ---------------------------------------------------------------------------
 % 状态序列化
@@ -307,6 +339,11 @@ state_dict(State) :-
     ->  DraftIncoming = true
     ;   DraftIncoming = false
     ),
+    % 还有没有可回退的快照 —— 「回退」按钮据此禁用
+    (   catch(history:can_undo, _, fail)
+    ->  CanUndo = true
+    ;   CanUndo = false
+    ),
     % 诊断：盗影此刻的目标与计划首步。排查「盗影不动」时要看这个，
     % 它能区分「规划器给不出方向」和「它根本没被要求去取核」。
     thief_intent_(ThiefGoalText, ThiefNextText),
@@ -354,6 +391,7 @@ state_dict(State) :-
              , adversaries: AdversariesJson
              , thiefStunned: ThiefStunned
              , draftIncoming: DraftIncoming
+             , canUndo: CanUndo
              , thiefGoal: ThiefGoalText
              , thiefNext: ThiefNextText
              , rooms: RoomsJson

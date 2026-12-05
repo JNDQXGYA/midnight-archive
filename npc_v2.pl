@@ -56,6 +56,9 @@
           , player_stunned/0
           , warden_guarding/0
           , thief_pending_plan/1
+          , all_npc_facts/1
+          , clear_npc_state/0
+          , restore_npc_state/1
           ]).
 
 :- use_module(library(lists)).
@@ -648,3 +651,56 @@ consume_player_stun_ :-
         )
     ;   true
     ).
+
+
+% ---------------------------------------------------------------------------
+% 快照支持（给 history.pl 用）
+%  回退必须连对手层的私有状态一起还原，否则界面倒了、对手还记着上一回合。
+% ---------------------------------------------------------------------------
+
+%% all_npc_facts(-Facts) is det.
+all_npc_facts(Facts) :-
+    findall(F, npc_fact_(F), Facts).
+
+npc_fact_(thief_dead)          :- thief_dead_.
+npc_fact_(thief_stun(N))       :- thief_stun_turns_(N).
+npc_fact_(thief_stun_src(S))   :- thief_stun_source_(S).
+npc_fact_(echo_dropped)        :- echo_dropped_.
+npc_fact_(deposit_ready)       :- deposit_ready_.
+npc_fact_(ignores_player)      :- ignores_player_.
+npc_fact_(last_goal(A, G))     :- last_goal_(A, G).
+npc_fact_(guard_until(T))      :- guard_until_(T).
+npc_fact_(player_stun(N))      :- player_stun_turns_(N).
+npc_fact_(stay_with_thief(R))  :- stay_with_thief_(R).
+npc_fact_(thief_held_at_start) :- thief_held_at_round_start_.
+
+%% clear_npc_state is det.
+clear_npc_state :-
+    retractall(thief_dead_),
+    retractall(thief_stun_turns_(_)),
+    retractall(thief_stun_source_(_)),
+    retractall(echo_dropped_),
+    retractall(deposit_ready_),
+    retractall(ignores_player_),
+    retractall(last_goal_(_, _)),
+    retractall(guard_until_(_)),
+    retractall(player_stun_turns_(_)),
+    retractall(stay_with_thief_(_)),
+    retractall(thief_held_at_round_start_).
+
+%% restore_npc_state(+Facts) is det.
+restore_npc_state(Facts) :-
+    clear_npc_state,
+    forall(member(F, Facts), assert_npc_fact_(F)).
+
+assert_npc_fact_(thief_dead)          :- assertz(thief_dead_).
+assert_npc_fact_(thief_stun(N))       :- assertz(thief_stun_turns_(N)).
+assert_npc_fact_(thief_stun_src(S))   :- assertz(thief_stun_source_(S)).
+assert_npc_fact_(echo_dropped)        :- assertz(echo_dropped_).
+assert_npc_fact_(deposit_ready)       :- assertz(deposit_ready_).
+assert_npc_fact_(ignores_player)      :- assertz(ignores_player_).
+assert_npc_fact_(last_goal(A, G))     :- assertz(last_goal_(A, G)).
+assert_npc_fact_(guard_until(T))      :- assertz(guard_until_(T)).
+assert_npc_fact_(player_stun(N))      :- assertz(player_stun_turns_(N)).
+assert_npc_fact_(stay_with_thief(R))  :- assertz(stay_with_thief_(R)).
+assert_npc_fact_(thief_held_at_start) :- assertz(thief_held_at_round_start_).

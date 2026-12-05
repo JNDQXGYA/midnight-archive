@@ -381,6 +381,13 @@ function bindRules() {
   });
 }
 
+/* 页头两个演示按钮：回退 / 再来一局。
+ * 回退的可用性完全由后端给（state.canUndo），前端不自己猜有没有历史。 */
+function bindHeaderActions() {
+  $('undo-btn').onclick = undoStep;
+  $('restart-btn').onclick = resetGame;
+}
+
 /* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
@@ -390,8 +397,15 @@ async function applyState(next) {
   renderMap();
   renderStatus();
   renderQuick();
+  renderHeaderButtons();
   checkEnding();
   announceDraft();
+}
+
+/* 回退按钮的启用状态跟着后端走：没有历史就禁用，避免点了没反应。 */
+function renderHeaderButtons() {
+  const btn = $('undo-btn');
+  if (btn) btn.disabled = !state || !state.canUndo;
 }
 
 async function resetGame() {
@@ -399,7 +413,22 @@ async function resetGame() {
   draftAnnounced = false;
   const data = await api('/api/reset', {});
   addLog('（新的一局开始）');
+  if (data.state) addLog(`种子 ${data.state.seed} · ${data.state.map}`, 'meta');
   await applyState(data.state);
+}
+
+/* 回退一步（演示用）。
+ *
+ * 日志不能只删最后几行 —— 回退后局面整体回到了上一步，
+ * 逐行撤销日志几乎必错（一次操作会产出多行）。所以整段清空，
+ * 只留一行说明，让玩家知道记录是从这里重新开始的。 */
+async function undoStep() {
+  if (!state || !state.canUndo) return;
+  const data = await api('/api/undo', {});
+  clearLog();
+  draftAnnounced = false;
+  addLog('（已回退一步，记录从这里重新开始）', 'meta');
+  if (data.state) await applyState(data.state);
 }
 
 async function runCommand(cmd) {
@@ -497,6 +526,7 @@ function bindForm() {
 (async function init() {
   bindForm();
   bindRules();
+  bindHeaderActions();
   try {
     const data = await api('/api/state');
     addLog('（已连接。用下方按钮或输入命令开始。）');

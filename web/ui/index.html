@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>星烛档案馆：午夜失窃</title>
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <div class="app">
@@ -14,7 +14,11 @@
         <h1>星烛档案馆</h1>
         <p class="sub">取回天文台的星核，打开撤离闸门并逃出去。</p>
       </div>
-      <button id="rules-btn" class="rules-btn" type="button">查看规则</button>
+      <div class="head-actions">
+        <button id="undo-btn" class="ghost-btn" type="button" disabled>回退</button>
+        <button id="restart-btn" class="ghost-btn" type="button">再来一局</button>
+        <button id="rules-btn" class="rules-btn" type="button">查看规则</button>
+      </div>
     </header>
 
     <main>
@@ -65,6 +69,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
