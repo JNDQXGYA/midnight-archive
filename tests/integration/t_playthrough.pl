@@ -31,7 +31,7 @@ test(invalid_action_does_not_spend_turn) :-
     game_state:lantern_energy(Energy),
     game_state:world_version(Version),
     assertion(Turn == 0),
-    assertion(Energy == 10),
+    assertion(Energy == 12),
     assertion(Version == 0).
 
 test(real_victory_route) :-
@@ -44,7 +44,7 @@ test(real_victory_route) :-
     game_state:lantern_energy(Energy),
     assertion(Status == won),
     assertion(Turn == 8),
-    assertion(Energy == 2),
+    assertion(Energy == 4),
     assertion(\+ game_state:captured),
     assertion(\+ game_state:core_secured),
     % escape 是终局，不允许对手再行动。
@@ -55,7 +55,7 @@ test(real_victory_route) :-
 
 test(real_lantern_failure_route) :-
     reset_game,
-    repeat_command_(wait, 10, Commands),
+    repeat_command_(wait, 12, Commands),
     run_commands_(Commands),
     game_state:game_status(Status),
     game_state:loss_reason(Reason),
@@ -63,8 +63,44 @@ test(real_lantern_failure_route) :-
     game_state:lantern_energy(Energy),
     assertion(Status == lost),
     assertion(Reason == lantern_empty),
-    assertion(Turn == 10),
+    assertion(Turn == 12),
     assertion(Energy == 0).
+
+%% 带着最后 1 点灯火冲门：扣完变 0，但人已经出去了 —— 判胜，不判烧死。
+%% 这是 spend_turn 之后灯火判定排在 escape 之前时留下的坑，回归用例盯住它。
+test(escape_with_last_lantern_wins) :-
+    reset_game,
+    stage_core_at_exit_,
+    game_state:set_lantern_energy(1),
+    player_actions:perform(escape, [draft(false)], Outcome),
+    game_state:game_status(Status),
+    game_state:lantern_energy(Energy),
+    assertion(Outcome == completed([escaped], [])),
+    assertion(Status == won),
+    assertion(Energy == 0).
+
+%% 灯火为 0 时逃脱仍被拒绝：不能让人用「已烧死」的状态走出去。
+test(escape_without_lantern_rejected) :-
+    reset_game,
+    stage_core_at_exit_,
+    game_state:set_lantern_energy(0),
+    player_actions:perform(escape, [draft(false)], Outcome),
+    game_state:turn(Turn),
+    assertion(Outcome == rejected(lantern_empty)),
+    % 被拒的命令不消耗回合。
+    assertion(Turn == 0).
+
+%% 把玩家和星核都摆到闸门、闸门打开：构成「只差最后一步」的局面。
+stage_core_at_exit_ :-
+    world:exit_location(Exit),
+    (   retract(game_state:at(star_core, _))
+    ->  true
+    ;   true
+    ),
+    assertz(game_state:at(star_core, Exit)),
+    game_state:set_player_location(Exit),
+    game_state:take_item(star_core),
+    game_state:set_gate_state(open).
 
 run_commands_([]).
 run_commands_([Command|Rest]) :-

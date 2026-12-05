@@ -47,6 +47,15 @@ html, body {
 
 /* ---------- 头部 ---------- */
 
+/* 标题与右上角按钮同一行：按钮用 margin-left:auto 贴到最右 */
+header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+header .head-text { flex: 1 1 auto; min-width: 0; }
+
 header h1 {
   margin: 0 0 4px;
   font-size: 20px;
@@ -59,6 +68,152 @@ header .sub {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+
+.rules-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border-color: var(--gold);
+  color: var(--gold);
+  padding: 7px 16px;
+}
+
+/* ---------- 规则弹层 ---------- */
+
+.rules-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 9, 12, .82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 30;
+}
+
+/* hidden 属性会被上面的 display:flex 覆盖，这里显式收回 */
+.rules-modal[hidden] { display: none; }
+
+.rules-sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  width: min(880px, 100%);
+  max-height: min(86vh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rules-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rules-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  color: var(--gold);
+}
+
+.rules-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rules-close {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.rules-close:hover { color: var(--gold); }
+
+.rules-body {
+  padding: 6px 24px 22px;
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #3a404c transparent;
+}
+
+.rules-body::-webkit-scrollbar { width: 9px; }
+.rules-body::-webkit-scrollbar-track { background: transparent; }
+.rules-body::-webkit-scrollbar-thumb {
+  background: #333a46;
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.rules-loading { color: var(--muted); font-size: 13px; padding: 12px 0; }
+
+.rules-section { padding: 16px 0 4px; border-top: 1px solid var(--line); }
+.rules-section:first-child { border-top: none; }
+
+.rules-section h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .05em;
+}
+
+/* 每个角色一个色点，和地图上的圆点同色，方便对上号 */
+.rules-section h3::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--muted);
+}
+
+.rules-section.sec-player h3::before { background: var(--player); }
+.rules-section.sec-thief  h3::before { background: var(--thief); }
+.rules-section.sec-warden h3::before { background: var(--warden); }
+.rules-section.sec-items  h3::before { background: var(--core); }
+
+.rules-section .tagline {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rules-section ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+}
+
+.rules-section li {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #c9ccd2;
+}
+
+.rules-section li::marker { color: #4a5262; }
+
+/* 带小标题的条目：标题单独一行，正文跟在后面 */
+.rules-section li b {
+  display: inline-block;
+  min-width: 78px;
+  margin-right: 8px;
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* ---------- 主区 ---------- */

@@ -826,10 +826,12 @@ v2_random_layout_within_budget :-
     tpl_entrance(T, EntPos),
     assertz(room_at_(entrance, EntPos)),
     % 三个有距离要求的房间：闸门要离入口远；天文室要离闸门远（否则取到核就能
-    % 立刻逃）；库房要离天文室远（否则盗影夺核后一步入库，玩家没有反应窗口）。
+    % 立刻逃）；库房要离天文室远（否则盗影夺核后一步入库，玩家没有反应窗口），
+    % 并且不能贴着闸门 —— 守夜人默认守在闸门，库房要是挨着它，盗影跑过去
+    % 等于自投罗网，「等守夜人替我清掉盗影」就成了白捡的最优解。
     v2_pick_(T, gatehouse,   [entrance-3],                _),
     v2_pick_(T, observatory, [gatehouse-3, entrance-2],   _),
-    v2_pick_(T, vault,       [observatory-3],             _),
+    v2_pick_(T, vault,       [observatory-3, gatehouse-2], _),
     v2_fill_rooms_(T),
     v2_place_movers_,
     (   v2_layout_ok
@@ -932,8 +934,11 @@ v2_layout_ok :-
     shortest(Player, Core, ToCore), ToCore >= 2,
     shortest(Thief, Core, ThiefToCore), ThiefToCore >= 3,
     shortest(Warden, Exit, WardenToExit), WardenToExit >= 2,
-    % 库房是盗影的终点，不能就在天文室隔壁，否则夺核即入库、玩家毫无反应时间
-    shortest(Core, Vault, CoreToVault), CoreToVault >= 3.
+    % 库房是盗影的终点，不能就在天文室隔壁，否则夺核即入库、玩家毫无反应时间；
+    % 也不能贴着闸门 —— 守夜人最初就守在闸门，库房挨着它，盗影的必经之路
+    % 正好穿过岗哨，「让盗影被抓再等它死」会变成稳赚的最优解。
+    shortest(Core, Vault, CoreToVault), CoreToVault >= 3,
+    shortest(Vault, Exit, VaultToExit), VaultToExit >= 2.
 
 %% random_starts is det.
 %  玩家固定在入口出生；星核固定在天文室（房间名固定，位置随布局而变）；

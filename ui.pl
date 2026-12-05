@@ -26,6 +26,7 @@
 :- module(ui,
           [ show_banner/0
           , show_instructions/0
+          , show_rules/0
           , show_room/0
           , show_map/0
           , show_state/0
@@ -130,6 +131,42 @@ show_command_(Syntax, Help, Cost) :-
     ;   Note = ''
     ),
     format("    ~w~w~w~n", [SyntaxPadded, Help, Note]).
+
+% ===========================================================================
+% 2b. show_rules/0
+%     玩法规则。与网页右上角「查看规则」共用 content:rule_section/4，
+%     所以两边永远说的是同一件事 —— 改玩法只需改一处。
+% ===========================================================================
+
+show_rules :-
+    nl,
+    format("  ~w~n", ['玩法规则']),
+    rule3,
+    forall(rule_section(Key, Title, Tagline, Items),
+           show_rule_section_(Key, Title, Tagline, Items)),
+    nl.
+
+show_rule_section_(Key, Title, Tagline, Items) :-
+    nl,
+    format("  ◆ ~w  ~w~n", [Title, Tagline]),
+    (   Key == player -> format("  ~w~n", ['──────────────────────────────────────────'])
+    ;   format("  ~w~n", ['──────────────────────────────────────────'])
+    ),
+    forall(member(Item, Items), show_rule_item_(Item)).
+
+show_rule_item_(Item) :-
+    (   rule_compound_(Item, Label, Text)
+    ->  format("    ~w：~w~n", [Label, Text])
+    ;   format("    · ~w~n", [Item])
+    ).
+
+% `=..` 对任何 Atom 都会"成功"（atom =.. [atom]），所以必须确认真的是 Compound，
+% 否则普通要点会被拆成「整段列表的头：尾」这种乱码。
+rule_compound_(Item, Label, Text) :-
+    nonvar(Item),
+    Item =.. [_, Label, Text].
+
+rule3 :- format("  ~w~n", ['══════════════════════════════════════════']).
 
 % ===========================================================================
 % 3. show_room/0 -- 当前房间
@@ -368,6 +405,7 @@ show_state :-
     line('位置', RoomName),
     phase(Phase), phase_title(Phase, PhaseText),
     line('阶段', PhaseText),
+    core_line_,
     lantern_,
     turn(Turn),
     line('回合', Turn),
@@ -380,6 +418,20 @@ show_state :-
     adversary_line_,
     game_line_,
     rule2.
+
+%% core_line_ is det.
+%  星核的位置始终公开：在你手上、在盗影手上、落在某间房，或已经入库。
+%  网页端在地图上画菱形标记，这里是终端版的同一条信息 —— 两个界面一致。
+core_line_ :-
+    (   inventory(Items), memberchk(star_core, Items)
+    ->  line('星核', '在你手上')
+    ;   enemy_holding(thief, star_core)
+    ->  line('星核', '在盗影手上')
+    ;   at(star_core, Room)
+    ->  room_title(Room, Name),
+        line('星核', Name)
+    ;   line('星核', '已入库')
+    ).
 
 lantern_ :-
     lantern_energy(Energy),

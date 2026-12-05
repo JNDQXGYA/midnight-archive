@@ -2,8 +2,12 @@
  *
  *  分工边界：本文件只改变真实知识库，不负责交互式输入。
  *  每个成功的消耗动作遵循同一顺序：
- *      修改玩家状态 -> 扣回合/灯火及随机穿堂风 -> 检查灯火失败
- *      -> 调用丙的真实对手回合 -> 检查星核入库/玩家被捕。
+ *      修改玩家状态 -> 扣回合/灯火及随机穿堂风 -> 逃脱判定
+ *      -> 检查灯火失败 -> 调用丙的真实对手回合 -> 检查星核入库/玩家被捕。
+ *  逃脱排在灯火失败之前：踏出闸门的那一刻对局已经结束，最后一点灯火
+ *  是付得起的门票，不能反过来判定玩家烧死在门口。
+ *  被影子缠住的那一回合（npc_v2:player_stunned）命令被吞掉，但回合照常
+ *  结算：扣灯火、抽穿堂风、跑对手回合 —— 只有「不消耗回合的拒绝」才会锁死玩家。
  *  非法命令不消耗回合；escape 成功后不再给对手额外行动。
  */
 
@@ -34,6 +38,32 @@ perform(Command, Options, Outcome) :-
     ).
 
 perform_running_(Command, Options, Outcome) :-
+    (   npc_v2:enabled,
+        npc_v2:player_stunned
+    ->  tangled_round_(Command, Options, Outcome)
+    ;   action_round_(Command, Options, Outcome)
+    ).
+
+%% tangled_round_(+Command, +Options, -Outcome) is det.
+%  被影子缠住的一回合：命令被吞掉，但**回合照常过去** —— 扣灯火、抽穿堂风、
+%  照样跑对手回合。这里必须完整走一遍结算，不能只 reject：被拒的命令不消耗
+%  回合，照那样写玩家会被永久卡住。
+%
+%  这一回合连 escape 也做不了（人都动不了，够不着门），所以没有逃脱分支。
+tangled_round_(Command, Options, Outcome) :-
+    spend_turn,
+    draft_event_(Options, DraftEvents),
+    PlayerEvents = [tangled(Command)|DraftEvents],
+    lantern_energy(Energy),
+    (   Energy =:= 0
+    ->  set_loss(lantern_empty),
+        Outcome = completed(PlayerEvents, [])
+    ;   safe_adversary_turn_(EnemyEvents),
+        check_adversary_loss_,
+        Outcome = completed(PlayerEvents, EnemyEvents)
+    ).
+
+action_round_(Command, Options, Outcome) :-
     catch(apply_command_(Command, Events0),
           action_rejected(Reason),
           Failure = reason(Reason)),
@@ -44,16 +74,30 @@ perform_running_(Command, Options, Outcome) :-
         draft_event_(Options, DraftEvents),
         append(Events0, DraftEvents, PlayerEvents),
         lantern_energy(Energy),
-        (   Energy =:= 0
+        (   Command == escape
+        ->  % 逃脱优先于灯火判定。apply_command_/2 已经保证 escape 只在
+            % 灯火 > 0 时成立，所以这里唯一要处理的情形是「带着最后 1 点
+            % 灯火冲门」：扣完变 0，但人已经出去了，判胜而不是判烧死。
+            set_won,
+            Outcome = completed(PlayerEvents, [])
+        ;   Energy =:= 0
         ->  set_loss(lantern_empty),
             Outcome = completed(PlayerEvents, [])
-        ;   Command == escape
-        ->  set_won,
-            Outcome = completed(PlayerEvents, [])
-        ;   safe_adversary_turn_(EnemyEvents),
+        ;   note_player_command_(Command),
+            safe_adversary_turn_(EnemyEvents),
             check_adversary_loss_,
             Outcome = completed(PlayerEvents, EnemyEvents)
         )
+    ).
+
+%% note_player_command_(+Command) is det.
+%  把「这一回合玩家做了什么」告诉盗影层，**必须在对手行动之前**报：
+%  盗影随后会自己走一步，等回合末再比位置就测不出玩家是不是停下来过。
+%  只在命令真正生效之后调用 —— 被拒的命令不消耗回合，也不该被算作停留。
+note_player_command_(Command) :-
+    (   npc_v2:enabled
+    ->  npc_v2:note_player_command(Command)
+    ;   true
     ).
 
 % ---------------------------------------------------------------------------

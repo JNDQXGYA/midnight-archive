@@ -307,6 +307,73 @@ function checkEnding() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 规则弹层                                                            */
+/* ------------------------------------------------------------------ */
+
+/* 规则内容由 /api/rules 提供（源头是 content:rule_section/4），
+ * 抓一次就缓存 —— 这些文字在一局里不会变，没必要每次打开都请求。
+ * 万一后端挂了，弹层里显示错误而不是空白，玩家至少知道发生了什么。 */
+let rulesCache = null;
+
+async function renderRules() {
+  const body = $('rules-body');
+
+  if (!rulesCache) {
+    body.innerHTML = '<div class="rules-loading">载入中…</div>';
+    try {
+      const data = await api('/api/rules');
+      rulesCache = data.sections || [];
+    } catch (e) {
+      body.innerHTML = `<div class="rules-loading">规则加载失败：${e.message}（后端是否在运行？）</div>`;
+      return;
+    }
+  }
+
+  body.innerHTML = rulesCache.map(sec => {
+    const items = sec.items.map(it => {
+      // 前后端都走 textContent 语义：这里只转义，不把内容当 HTML 解析
+      const label = it.label ? `<b>${esc(it.label)}</b>` : '';
+      return `<li>${label}${esc(it.text)}</li>`;
+    }).join('');
+    return `
+      <section class="rules-section sec-${sec.key}">
+        <h3>${esc(sec.title)}</h3>
+        <p class="tagline">${esc(sec.tagline)}</p>
+        <ul>${items}</ul>
+      </section>`;
+  }).join('');
+}
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function openRules() {
+  $('rules-modal').hidden = false;
+  $('rules-body').scrollTop = 0;
+  renderRules();
+}
+
+function closeRules() {
+  $('rules-modal').hidden = true;
+}
+
+function bindRules() {
+  $('rules-btn').onclick = openRules;
+  $('rules-close').onclick = closeRules;
+  // 点遮罩空白处也关掉，但点卡片内部不关
+  $('rules-modal').addEventListener('click', ev => {
+    if (ev.target === $('rules-modal')) closeRules();
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && !$('rules-modal').hidden) closeRules();
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -370,6 +437,7 @@ function bindForm() {
 
 (async function init() {
   bindForm();
+  bindRules();
   try {
     const data = await api('/api/state');
     addLog('（已连接。用下方按钮或输入命令开始。）');

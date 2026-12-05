@@ -47,6 +47,7 @@
 % ---------------------------------------------------------------------------
 
 :- http_handler(root(api/state),   api_state,   []).
+:- http_handler(root(api/rules),   api_rules,   []).
 :- http_handler(root(api/command), api_command, []).
 :- http_handler(root(api/reset),   api_reset,   []).
 :- http_handler(root(.),           serve_ui,    [prefix]).
@@ -142,6 +143,50 @@ api_state(_Request) :-
           (   print_message(error, Error),
               reply_json(_{error: 'state_unavailable'}, [status(500)])
           )).
+
+%% api_rules(+Request) is det.
+%  右上角「查看规则」要的内容：玩家的目标 + 两个对手的详细规则 + 道具。
+%  规则文字只有一份（content:rule_section/4），终端 `rules` 命令用的是同一批
+%  事实，所以两个界面不会各说各话。
+api_rules(_Request) :-
+    findall(_{ key: Key, title: Title, tagline: Tagline, items: Items },
+            ( content:rule_section(Key, Title0, Tagline0, Raw),
+              atom_string(Title0, Title),
+              atom_string(Tagline0, Tagline),
+              % 逐条渲染。注意不能写成 findall(... rule_item_(Raw,...) ...)：
+              % Raw 是整段条目列表，那样只会产出「一条」记录。
+              findall(_{ label: L, text: T },
+                      ( member(Item, Raw), rule_item_(Item, L, T) ),
+                      Items)
+            ),
+            Sections),
+    reply_json(_{ ok: true, sections: Sections },
+               [ header('Cache-Control'='no-store, no-cache, must-revalidate') ]).
+
+%% rule_item_(+Item, -Label, -Text) is det.
+%  条目是 Compound(标题, 正文) 就拆成两段，是 Atom 就只有正文（标题给空串）。
+%
+%  注意 `=..` 的陷阱：任何 Atom 都能拆成单元素列表（atom =.. [atom]），
+%  所以只判 `Item =.. [_, L0, T0]` 会让普通 Atom 也"成功"，
+%  拿到的 L0/T0 是整段列表的头尾。必须先确认列表长度是 2。
+rule_item_(Item, Label, Text) :-
+    (   compound_item_(Item, L0, T0)
+    ->  to_text_(L0, Label), to_text_(T0, Text)
+    ;   Label = '', to_text_(Item, Text)
+    ).
+
+compound_item_(Item, Label, Text) :-
+    nonvar(Item),
+    Item =.. [_, Label, Text].
+
+%% to_text_(+Term, -Text) is det.
+%  atom 直接转，其它（理论上不该出现）用 ~w 兜底 —— 宁可显示得难看一点，
+%  也不要因为一个手滑写错的条目把整个规则页打成 500。
+to_text_(Term, Text) :-
+    (   atom(Term)
+    ->  atom_string(Term, Text)
+    ;   format(string(Text), "~w", [Term])
+    ).
 
 %% api_command(+Request) is det.
 %  请求体 {"cmd": "go n"}。命令解析复用 midnight_archive 的解析器，

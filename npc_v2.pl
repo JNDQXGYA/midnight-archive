@@ -8,11 +8,22 @@
  *  职责（v2）：
  *      盗影    开局直奔星核所在房间 → 取核 → 送到库房 → 在库房停一回合
  *              → secure_core 入库（玩家判负）
- *      守夜人  开局去闸门驻守；盗影夺核后**慢一回合**才转向追击
- *              隔一回合行动（奇数回合动，偶数回合歇）
- *              抓到玩家 → 玩家判负（captured）
- *              抓到盗影 → 盗影出局，星核掉在原地
- *              抓到之后回到闸门
+ *              玩家先拿到星核之后改为「缠人」：跟住玩家，并在**玩家于它所在的
+ *              房间里停下来做事**（拾取 / 使用道具 / 开锁 / 等待）的那一回合晃他
+ *              一个回合（那一回合玩家动不了，但灯火照扣、对手照动）。
+ *              仅仅从它身边跑过去不算 —— 它抓住的是「停下来的你」，见
+ *              note_player_command/1。
+ *              **这一手每局只有一次**：用掉之后它照样跟着你（挡住余下的残响、
+ *              维持压迫感），却再也拖不住你的脚。原因见 maybe_grapple_/1 的注释。
+ *      守夜人  全程只有一个差事：追捕「持有星核的人」，不区分身份。
+ *              开局去闸门驻守；有人持核后转向追击（对盗影「刚夺核」那一回合
+ *              迟钝一次，之后每回合按实时位置走最短路）。
+ *              隔一回合行动（奇数回合走，偶数回合歇）—— **但抓捕判定每回合
+ *              都做**：它站在你旁边歇着的那回合，你照样会被抓。
+ *              与持核者同处一室 → 立即抓捕：
+ *                  持核者是玩家 → 玩家判负（captured）
+ *                  持核者是盗影 → 盗影出局，星核掉在原地，守夜人在原地
+ *                                  **驻守 3 个回合**（看住赃物），之后回闸门
  *      护符    使用后本局永久生效：守夜人不再把玩家当目标（仍会追盗影）
  *      残响    盗影夺走星核时原地留下一件「星核残响」；玩家当场引动它，
  *              盗影接下来两个回合眩晕不动
@@ -24,7 +35,7 @@
  *
  *  只有四件事是脚本层的（PDDL 里没有对应动作）：
  *      - 库房「停一回合」：盗影到达库房且持核时，本回合记为等待
- *      - 抓捕判定：守夜人走到持有者所在房间即判定
+ *      - 抓捕判定：守夜人与持有者同室即判定（每回合判，不受隔回合影响）
  *      - 盗影出局后不再行动
  *      - 眩晕与残响：纯脚本层的计数标记，不进 PDDL
  */
@@ -35,12 +46,15 @@
           , enabled/0
           , reset_npc/0
           , npc_round/1
+          , note_player_command/1
           , charm_used/0
           , ignores_player/0
           , thief_dead/0
           , stun_thief/0
           , thief_stunned/0
-          , warden_returning/0
+          , player_stunned/0
+          , grapple_spent/0
+          , warden_guarding/0
           , thief_pending_plan/1
           ]).
 
@@ -58,12 +72,24 @@
 :- dynamic deposit_ready_/0.
 :- dynamic ignores_player_/0.
 :- dynamic last_goal_/2.
-% 守夜人刚抓完人，还要走完「回闸门」这一段
-:- dynamic warden_returning_/0.
-% 本回合开始时，盗影是否已经持核、站在哪个房间。
-% 只在「盗影持核」时才有事实；它既是「核已被拿起」的开关，
-% 也保存了上一回合末的位置 —— 守夜人据此做出慢一回合的反应。
-:- dynamic round_start_thief_room_/1.
+% 守夜人夺回星核后就地驻守到哪个回合（用「截止回合」而不是递减计数器：
+% 它和隔回合行动、结算顺序都不耦合，玩家接下来三个回合都落在窗口内）
+:- dynamic guard_until_/1.
+% 玩家被盗影缠住的剩余回合数。1 表示这一回合动不了。
+:- dynamic player_stun_turns_/1.
+% 玩家这一回合有没有**停在盗影所在的房间里做事**；有就记下那间房。
+% 只在「命令刚生效、对手还没动」的那一刻写入（见 note_player_command/1），
+% 因为盗影随后会自己走一步 —— 等回合末再看同室不同室，就成了巧合而不是选择。
+:- dynamic stay_with_thief_/1.
+% 本局那一次「缠住玩家」是否已经用掉（每局只允许一次，用掉之后不再眩晕，
+% 但盗影仍在场、仍跟着玩家 —— 它挡残响、维持压迫感的作用不变）。
+:- dynamic grapple_spent_/0.
+% 本回合开始时，盗影是否已经持核。
+% 守夜人只用它做一件事：盗影「刚夺走星核」的那一回合还没反应过来（回闸门），
+% 下一回合起才开始追。**追的位置永远是盗影此刻所在的房间**，不是上一回合的
+% 旧位置 —— 早先存的是快照房间，结果守夜人总是朝着盗影刚离开的格子走，
+% 看起来像在绕远路（见 v2_warden_chases_the_core_not_its_old_room 测试）。
+:- dynamic thief_held_at_round_start_/0.
 
 % ---------------------------------------------------------------------------
 % 开关与每局重置
@@ -79,14 +105,26 @@ reset_npc :-
     retractall(echo_dropped_),
     retractall(deposit_ready_),
     retractall(ignores_player_),
-    retractall(warden_returning_),
-    retractall(round_start_thief_room_(_)),
+    retractall(guard_until_(_)),
+    retractall(player_stun_turns_(_)),
+    retractall(stay_with_thief_(_)),
+    retractall(grapple_spent_),
+    retractall(thief_held_at_round_start_),
     retractall(last_goal_(_, _)).
 
 thief_dead :- thief_dead_.
 thief_stunned :- thief_stun_turns_(N), N > 0.
+player_stunned :- player_stun_turns_(N), N > 0.
+grapple_spent :- grapple_spent_.
 ignores_player :- ignores_player_.
-warden_returning :- warden_returning_.
+
+%% warden_guarding is semidet.
+%  守夜人正在星核掉落处驻守。用截止回合判断，不依赖任何递减计数，
+%  所以它在隔回合休息的回合里照样算「在守」。
+warden_guarding :-
+    guard_until_(Until),
+    game_state:turn(T),
+    T =< Until.
 
 %% charm_used is det.
 %  护符：本局永久不再被守夜人当作目标。
@@ -114,30 +152,19 @@ npc_round(Events) :-
     ->  warden_turn(WardenEvents)
     ;   WardenEvents = []
     ),
-    arrive_at_gate_,
-    append(ThiefEvents, WardenEvents, Events).
+    round_bookkeeping_(SocialEvents),
+    append(ThiefEvents, WardenEvents, E0),
+    append(E0, SocialEvents, Events).
 
 %% snapshot_round_start is det.
-%  在盗影动作之前拍一张快照：盗影此刻是否已经持核、站在哪个房间。
-%  守夜人的目标判定只读这张快照，所以它在盗影「刚夺走星核」的那一回合
-%  仍然按「核还在原处」行事（继续回闸门），要到下一回合才改口追击 ——
-%  这是有意的迟钝：守夜人不是全知的裁判，它的反应慢一回合。
+%  记下「本回合开始时盗影是否已经持核」。
+%  守夜人只对**刚刚发生的夺核**迟钝一回合（那一回合它还按原计划走），
+%  从下一回合起就按盗影的**实时位置**重新规划 —— 每回合重新求一次最短路，
+%  所以它不会朝着盗影刚离开的房间走。
 snapshot_round_start :-
-    retractall(round_start_thief_room_(_)),
-    (   thief_holds_core,
-        game_state:adversary_at(thief, Room)
-    ->  assertz(round_start_thief_room_(Room))
-    ;   true
-    ).
-
-%% arrive_at_gate_ is det.
-%  守夜人走回闸门后，「回闸门」这件事就完成了，下一回合重新按局面决定目标
-%  （如果玩家又拿着星核出现在它面前，它会重新开始追）。
-arrive_at_gate_ :-
-    (   warden_returning_,
-        game_state:adversary_at(warden, Room),
-        world:exit_location(Room)
-    ->  retractall(warden_returning_)
+    retractall(thief_held_at_round_start_),
+    (   thief_holds_core
+    ->  assertz(thief_held_at_round_start_)
     ;   true
     ).
 
@@ -291,28 +318,50 @@ thief_pending_plan(Plan) :-
 
 warden_turn(Events) :-
     (   game_state:game_status(running)
-    ->  (   warden_acts_now
-        ->  warden_goal(Goal),
-            switch_goal(warden, Goal),
-            fallback_target_(warden, Goal, Target),
-            (   catch(adversary_state:turn_for(Goal, [fallback_target(Target)], Ev0),
-                      _, Ev0 = [])
-            ->  true
-            ;   Ev0 = []
-            ),
-            quiet_when_idle(Ev0, PlanEvents),
-            catch_check(CatchEvents),
-            append(PlanEvents, CatchEvents, Events)
-        ;   Events = [enemy_wait(warden_rest)]
-        )
+    ->  % 抓人判定跑两次：先判「玩家自己走进来 / 被缠住时本来就在同一间」，
+        % 再判「守夜人这一步刚好踏进来」。
+        %
+        % 隔回合只限制**移动**，不限制抓捕 —— 否则它站在你旁边歇着的那一回合，
+        % 你可以当它不存在，直接穿过去。判定必须每回合都做。
+        catch_check(ArriveEvents),
+        (   game_state:game_status(running)
+        ->  warden_step_(StepEvents),
+            catch_check(AfterEvents)
+        ;   StepEvents = [],
+            AfterEvents = []
+        ),
+        append(ArriveEvents, StepEvents, E0),
+        append(E0, AfterEvents, Events)
     ;   Events = []
+    ).
+
+%% warden_step_(-Events) is det.
+%  守夜人这一回合「走不走」。三条分支按优先级：
+%      驻守中   → 不动。它刚夺回星核，正看着赃物，走了就等于把核送给你。
+%      奇数回合 → 按目标走一步
+%      偶数回合 → 歇
+warden_step_(Events) :-
+    (   warden_guarding
+    ->  Events = [enemy_wait(warden_guarding)]
+    ;   warden_acts_now
+    ->  warden_goal(Goal),
+        switch_goal(warden, Goal),
+        fallback_target_(warden, Goal, Target),
+        (   catch(adversary_state:turn_for(Goal, [fallback_target(Target)], Ev0),
+                  _, Ev0 = [])
+        ->  true
+        ;   Ev0 = []
+        ),
+        quiet_when_idle(Ev0, Events)
+    ;   Events = [enemy_wait(warden_rest)]
     ).
 
 %% warden_acts_now is semidet.
 %  守夜人隔一回合行动 —— 奇数回合动，偶数回合歇。
 %  歇的那一回合既不移动也不抓人，玩家可以趁它歇着穿过它身边。
-%  它同时还对盗影夺核慢一回合反应（见 snapshot_round_start/0），
-%  两者叠加的效果是：盗影夺核后，守夜人至少还要两个回合才会转向。
+%  它同时还对盗影「刚刚夺核」那一回合迟钝（见 snapshot_round_start/0），
+%  两者叠加的效果是：盗影夺核后，它至少还要两个回合才真正追上来 ——
+%  但一旦开始追，每回合都按盗影的实时位置走最短路。
 warden_acts_now :-
     game_state:turn(Turn),
     Turn mod 2 =:= 1.
@@ -340,34 +389,34 @@ goal_room_([warden_at(Room)], Room) :- !.
 goal_room_(_, none).
 
 %% warden_goal(-Goal) is det.
-%  守夜人的行动分两种状态，切换条件只有一个：**星核有没有被拿起**。
+%  守夜人只有一个差事：站到「持有星核的人」所在的那间房。不区分是玩家还是
+%  盗影 —— 变化的是 Room 的来源，不是规则本身。分支按优先级：
 %
-%    星核还在原处（core_on_floor）
-%        → 只做一件事：走回闸门驻守。无论它复活在哪、离闸门多远，
-%          都一步步走过去，路上不顺路追人、不抄近道。
-%          「驻守」是它的岗位，不是「谁近就打谁」。
+%    星核还躺在某个房间（core_on_floor，开局或盗影被抓后掉落）
+%        → 回闸门驻守。这是它的岗位，不是「谁近就打谁」；掉落时的看管由
+%          warden_guard_until_ 那三个回合单独负责（见 warden_step_/1）。
 %
-%    星核已被盗影拿起（round_start_thief_room_）
-%        → 解除驻守，转入追捕。注意判定读的是**本回合开始时**的快照，
-%          所以盗影夺核的那一回合它还在回闸门的路上，下一回合才转向 ——
-%          追的也是盗影「上一回合末」所在的房间，永远慢一步。
+%    盗影持有星核，且它在上回合就已经拿着（thief_held_at_round_start_）
+%        → 追盗影**此刻**所在的房间。每回合重新规划，走的始终是最短路。
+%          只对「刚刚夺核」那一回合迟钝：那一回合它还在按原计划走，
+%          下一回合起就按实时位置追。早先这里存的是回合开始的快照房间，
+%          结果它总是朝盗影刚离开的格子走，看起来像绕远路。
 %
-%    玩家自己拿起星核（player_holds_core）
+%    玩家持有星核（player_holds_core）
 %        → 立刻追玩家。玩家拿核是当着守夜人的面发生的，不需要迟钝；
-%          没有被护符豁免时才追（护符生效后本局永久忽略玩家）。
+%          被护符豁免时（本局永久）才不追。
 %
-%  抓完人（抓到盗影）之后再回闸门，回到驻守状态。
-warden_goal([warden_at(Room)]) :-
-    warden_returning_,
-    world:exit_location(Room),
-    !.
+%  抓到盗影之后不在这里处理：驻守由 warden_guarding/0 单独拦一道（见 warden_step_/1），
+%  驻守结束后星核在地上、人不在闸门，第 1 条自然把它送回闸门。
 warden_goal([warden_at(Room)]) :-
     core_on_floor,
     warden_not_at_gate,
     world:exit_location(Room),
     !.
 warden_goal([warden_at(Room)]) :-
-    round_start_thief_room_(Room),
+    thief_held_at_round_start_,
+    thief_holds_core,
+    game_state:adversary_at(thief, Room),
     !.
 warden_goal([warden_at(Room)]) :-
     \+ ignores_player_,
@@ -418,10 +467,12 @@ player_holds_core :-
     memberchk(star_core, Items).
 
 %% catch_check(-Events) is det.
-%  守夜人走到持有者所在房间即判定抓捕。玩家先手，所以只有玩家停在原地、
-%  或自己走进守夜人房间时才会被抓住。
-%  抓到人或抓到盗影之后都进入「回闸门」状态，闸门就在该房间算作已经回去，
-%  状态随即清掉（否则它会为了「回」一趟原地空等一回合）。
+%  守夜人与「持有星核的人」同处一室即判定，**不需要等回合，也不区分身份**。
+%  玩家先手，所以只有玩家停在原地、或自己走进守夜人房间时才会被抓住。
+%  隔回合限制的是移动，不是这条判定：它歇着的那一回合照样抓人。
+%
+%  抓到盗影之后守夜人不回闸门，而是在原地驻守三个回合 —— 星核就掉在那儿，
+%  它是在看住赃物。玩家想拿，就得走进它的房间，那正是被抓的距离。
 catch_check(Events) :-
     game_state:game_status(running),
     game_state:adversary_at(warden, Room),
@@ -430,18 +481,20 @@ catch_check(Events) :-
         Events = [enemy_action(catch_player(Room))]
     ;   thief_holds_core, thief_at_room(Room)
     ->  kill_thief(Room),
-        begin_return_(Room),
+        start_guarding_,
         Events = [enemy_action(kill_thief(Room))]
     ;   Events = []
     ).
 
-begin_return_(Room) :-
-    retractall(warden_returning_),
-    world:exit_location(Exit),
-    (   Room == Exit
-    ->  true
-    ;   assertz(warden_returning_)
-    ).
+%% start_guarding_ is det.
+%  夺回星核后就地驻守到 T+3：玩家接下来的三个回合都在窗口内，第四回合才
+%  能靠近那颗核。用它换掉「直接回闸门」，是为了不让「等守夜人替我把盗影
+%  清掉」变成白捡 —— 你得在原地陪着烧三个回合的灯火。
+start_guarding_ :-
+    game_state:turn(T),
+    Until is T + 3,
+    retractall(guard_until_(_)),
+    assertz(guard_until_(Until)).
 
 %% kill_thief(+Room) is det.
 %  盗影出局，星核掉在它倒下的房间；玩家可以再去捡。
@@ -461,3 +514,86 @@ kill_thief(Room) :-
 thief_at_room(Room) :-
     \+ thief_dead_,
     game_state:adversary_at(thief, Room).
+
+% ---------------------------------------------------------------------------
+% 盗影缠人：玩家在它所在的房间里停下来做事 → 晃玩家一个回合
+% ---------------------------------------------------------------------------
+
+%% note_player_command(+Command) is det.
+%  玩家层在「命令已经生效、对手还没动」的那一刻调一次，把这一回合玩家做了
+%  什么告诉盗影层。它只记录一件事实：玩家是否**停在盗影所在的房间里做事**。
+%
+%  为什么必须在这一刻判定，而不是等回合末：
+%  盗影随后会自己走一步，等 round_bookkeeping_ 再比位置，它可能已经离开了，
+%  也可能刚从隔壁走进来 —— 那样「同室」就是个和玩家行为无关的巧合。
+%  玩家「停下来」这件事只发生在命令生效的那一瞬间，所以也只有那一刻能测准。
+%
+%  算「停下来」的只有不改变所在房间的命令：
+%      take(_) / use(_) / unlock / wait
+%  go / escape 不算 —— 从盗影身边跑过去，它抓不住你。
+%  另外两条否决：盗影已经被残响震住（它自顾不暇），玩家手上没有星核（它不追你）。
+note_player_command(Command) :-
+    retractall(stay_with_thief_(_)),
+    (   stationary_command_(Command),
+        \+ thief_dead_,
+        \+ thief_stunned,
+        player_holds_core,
+        thief_at_room(Room),
+        game_state:i_am_at(Room)
+    ->  assertz(stay_with_thief_(Room))
+    ;   true
+    ).
+
+stationary_command_(take(_)).
+stationary_command_(use(_)).
+stationary_command_(unlock).
+stationary_command_(wait).
+
+%% round_bookkeeping_(-Events) is det.
+%  每回合末尾结算一次「盗影贴人」。
+%
+%  规则：
+%      玩家在盗影所在的房间里做了不移动的事 → 记下那间房（见 note_player_command/1）
+%      回合末仍有这个记录               → 玩家下一回合被缠住
+%                                        （整局只允许发生一次，见 maybe_grapple_/1）
+%
+%  眩晕那一回合不结算：把残留的记录清掉，只负责把眩晕计数减一。否则眩晕期间
+%  玩家动不了、位置不变，会被立刻判成「又待了一回合」，锁死在原地。
+round_bookkeeping_(Events) :-
+    (   player_stunned
+    ->  retractall(stay_with_thief_(_)),
+        consume_player_stun_,
+        Events = []
+    ;   maybe_grapple_(Events)
+    ).
+
+%% maybe_grapple_(-Events) is det.
+%  玩家这一回合是否「停在盗影房间里做了事」？是就缠住他一次。
+%
+%  **每局只允许一次**（grapple_spent_）。理由很实际：盗影与玩家同速，
+%  一旦贴上就永远同室，若允许反复触发，玩家每次在闸门前 unlock 都要被定身，
+%  这局在数学上就赢不了。限制成一次之后，那一缠变成「一次警告」：
+%  玩家被拖住一回、看清盗影的威胁，之后靠路线和残响脱身。
+%  用掉之后它仍然跟着你（挡残响、占住房间、维持压迫感），只是不再定身。
+maybe_grapple_(Events) :-
+    (   stay_with_thief_(Room)
+    ->  retractall(stay_with_thief_(_)),
+        (   game_state:game_status(running),
+            \+ grapple_spent_
+        ->  assertz(player_stun_turns_(1)),
+            assertz(grapple_spent_),
+            Events = [enemy_action(grapple_player(Room))]
+        ;   Events = []
+        )
+    ;   Events = []
+    ).
+
+consume_player_stun_ :-
+    (   retract(player_stun_turns_(N))
+    ->  Left is N - 1,
+        (   Left > 0
+        ->  assertz(player_stun_turns_(Left))
+        ;   true
+        )
+    ;   true
+    ).

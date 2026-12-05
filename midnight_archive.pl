@@ -241,6 +241,7 @@ words_command_([Word], Command) :-
               [ look-look, status-status, inventory-inventory,
                 map-map, unlock-unlock, escape-escape, wait-wait,
                 instructions-instructions, help-instructions,
+                rules-rules,
                 quit-quit, halt-quit
               ]),
     !.
@@ -254,6 +255,7 @@ dispatch_(status) :- !, status.
 dispatch_(inventory) :- !, print_inventory_.
 dispatch_(map) :- !, print_map_.
 dispatch_(instructions) :- !, instructions.
+dispatch_(rules) :- !, rules.
 dispatch_(unknown(Words)) :-
     !,
     format("无法识别命令：~w。输入 instructions 查看帮助。~n", [Words]).
@@ -296,6 +298,12 @@ print_outcome_(completed(PlayerEvents, EnemyEvents)) :-
 print_banner_ :- ui:show_banner.
 
 instructions :- ui:show_instructions.
+
+%% rules is det.
+%  玩法规则：玩家的目标 + 两个对手的详细行为 + 道具。
+%  数据只有一份（content:rule_section/4），网页右上角的「查看规则」走的是
+%  同一批事实，所以两个界面不会各说各话。
+rules :- ui:show_rules.
 
 look :- ui:show_room.
 
