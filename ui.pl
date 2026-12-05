@@ -33,6 +33,7 @@
           , show_player_events/1
           , show_events/1
           , show_command_echo/1
+          , show_move/0
           , show_final/0
           ]).
 
@@ -168,20 +169,37 @@ exits_(Room) :-
 
 adversaries_ :-
     findall(Text, (adversary_at(Who, Room),
-                   adversary_title(Who, WhoName),
-                   room_title(Room, RoomName),
-                   format(atom(Text), '~w在~w', [WhoName, RoomName])), Parts),
+                   adversary_text_(Who, Room, '在', Text)), Parts),
     (   Parts == []
     ->  format("  对手：无。~n", [])
     ;   atomic_list_concat(Parts, '，', Joined),
         format("  对手：~w。~n", [Joined])
     ).
 
+%% adversary_text_(+Who, +Room, +Link, -Text) is det.
+%  对手一行字。盗影出局后仍留在原地，末尾标一句「已倒下」。
+adversary_text_(Who, Room, Link, Text) :-
+    adversary_title(Who, WhoName),
+    room_title(Room, RoomName),
+    (   Who == thief,
+        catch(npc_v2:thief_dead, _, fail)
+    ->  format(atom(Text), '~w~w~w（已倒下）', [WhoName, Link, RoomName])
+    ;   format(atom(Text), '~w~w~w', [WhoName, Link, RoomName])
+    ).
+
+%% show_move is det.
+%  移动之后的完整视图：平面图在上，房间详情在下。
+%  只在玩家真的换了房间时由 midnight_archive:dispatch_/1 调用；
+%  拿取、使用、开锁等原地动作仍然只显示房间，避免输出被地图灌满。
+show_move :-
+    show_map,
+    show_room.
+
 % ===========================================================================
 % 4. show_map/0 -- ASCII 平面图
 %
-%       +----------+   +----------+   +-----+----+   +-----+----+
-%       |   库房   |---|  档案室  |---|   大厅   @|---|  天文室  |
+%       +----------+   +----------+   +----------+   +----------+
+%       |   库房   |---|  档案室  |---|   大厅   |---|  天文室  |
 %       +----------+   +----------+   +-----+----+   +-----+----+
 %                                            |             |
 %                                       +----+-----+  +----+-----+
@@ -194,27 +212,82 @@ adversaries_ :-
 %
 %  方框固定 12 显示列宽、3 行高；垂直连接点固定在框内第 6 列（0 基）。
 %  所有行由代码按坐标拼装，不手打空格 —— 改房间名不会破坏对齐。
+%
+%  【v2 之后】排版不再写死房间名，而是按 world:room_pos/3 把房间摆成网格：
+%  y 相同的算一排、x 相同的算一列，横向/纵向相邻且 path/3 里真的有路才画线。
+%  这样七间房的 v1 图、九间房的 v2 图、以及随机模板都是同一套代码画出来的，
+%  不会再出现「随机布局时字符画和实际能走的路对不上」。
 % ===========================================================================
 
 show_map :-
     nl,
     i_am_at(Player),
-    map_row_1(R1), draw_row_(R1, Player),
-    draw_links_([42, 57]),
-    map_row_2(R2), draw_row_(R2, Player),
-    draw_links_([57]),
-    map_row_3(R3), draw_row_(R3, Player),
+    map_rows_(Rows),
+    draw_rows_(Rows, Player),
     format("~n  @ = 你~n", []).
 
-map_row_1([vault-       (6,  none, none),
-           archive-     (21, none, none),
-           atrium-      (36, none, down),
-           observatory- (51, none, down)]).
+%% map_rows_(-Rows) is det.
+%  Rows = [Row, ...]，Row = [Room-(X, Up, Down), ...]，按 x 升序。
+%  X 是方框起始显示列（6 + 15 * 列号），Up/Down 表示上/下边有没有竖线接口。
+map_rows_(Rows) :-
+    findall(Y, room_pos(_, _, Y), Ys0), sort(Ys0, Ys),
+    findall(X, room_pos(_, X, _), Xs0), sort(Xs0, Xs),
+    findall(Row, (member(Y, Ys), map_row_(Ys, Xs, Y, Row)), Rows).
 
-map_row_2([entrance- (36, up, none),
-           gallery-  (51, up, down)]).
+%% map_row_(+Ys, +Xs, +Y, -Row) is det.
+%  Row 按显示列从左到右排好（keysort on X）。
+%  这一步不能省：render_line_/2 是「按 X 递增推进光标」的，只要有一条乱序，
+%  它就会把后面的方框贴到错误的位置。固定图时代房间的断言顺序恰好是从左到右，
+%  所以一直没暴露；随机摆图之后房间顺序是洗过的，必须在这里排一次。
+map_row_(Ys, Xs, Y, Row) :-
+    findall(X-Room-Up-Down,
+            ( room_pos(Room, RX, Y),
+              nth0(Col, Xs, RX),
+              X is 6 + 15 * Col,
+              vertical_link_(Room, Ys, RX, Y, up, Up),
+              vertical_link_(Room, Ys, RX, Y, down, Down) ),
+            Pairs),
+    keysort(Pairs, Sorted),
+    findall(Room-(X, Up, Down), member(X-Room-Up-Down, Sorted), Row).
 
-map_row_3([gatehouse- (51, up, none)]).
+%% vertical_link_(+Room, +Ys, +RX, +RY, +Which, -Link) is det.
+%  该房间正上/正下方紧邻的房间（同一列、相邻两排）之间是否有路。
+vertical_link_(Room, Ys, RX, RY, Which, Link) :-
+    (   neighbour_row_(Ys, RY, Which, NY),
+        room_pos(Other, RX, NY),
+        (   Which == up
+        ->  path(Other, s, Room)
+        ;   path(Room, s, Other)
+        )
+    ->  Link = yes
+    ;   Link = none
+    ).
+
+neighbour_row_(Ys, RY, up, NY) :-
+    nth0(I, Ys, RY),
+    I > 0,
+    I1 is I - 1,
+    nth0(I1, Ys, NY).
+neighbour_row_(Ys, RY, down, NY) :-
+    nth0(I, Ys, RY),
+    I1 is I + 1,
+    nth0(I1, Ys, NY).
+
+draw_rows_([], _).
+draw_rows_([Row|Rest], Player) :-
+    draw_row_(Row, Player),
+    (   Rest = [Next|_]
+    ->  draw_links_(Row, Next)
+    ;   true
+    ),
+    draw_rows_(Rest, Player).
+
+%% draw_links_(+Upper, +Lower) is det.
+%  两排之间的竖线：上排里「下方有路」的房间，在方框缺口处（第 6 列）画一根 |。
+draw_links_(Upper, _Lower) :-
+    findall(Col-'|', (member(_-(X, _, yes), Upper), Col is X + 6), Items),
+    render_line_(Items, Line),
+    format("  ~w~n", [Line]).
 
 draw_row_(RowSpec, Player) :-
     row_edges_(RowSpec, top),
@@ -222,27 +295,30 @@ draw_row_(RowSpec, Player) :-
     row_edges_(RowSpec, bot).
 
 row_edges_(RowSpec, Which) :-
-    findall(X-Atom, (member(_-(X, TopLink, BotLink), RowSpec),
-                     edge_link_(Which, TopLink, BotLink, Link),
+    findall(X-Atom, (member(_-(X, Up, Down), RowSpec),
+                     (   Which == top
+                     ->  Link = Up
+                     ;   Link = Down
+                     ),
                      edge_atom_(Link, Atom)), Items),
     render_line_(Items, Line),
     format("  ~w~n", [Line]).
 
-edge_link_(top, TopLink, _, TopLink).
-edge_link_(bot, _, BotLink, BotLink).
-
 edge_atom_(none, '+----------+').
-edge_atom_(up,   '+-----+----+').
-edge_atom_(down, '+-----+----+').
+edge_atom_(yes,  '+-----+----+').
 
 row_middle_(RowSpec, Player) :-
     findall(X-Atom, (member(Room-(X, _, _), RowSpec),
                      box_middle_(Room, Player, Atom)), Boxes),
-    findall(LinkX-'---', (nth0(I, RowSpec, _-(X1, _, _)),
-                          I2 is I + 1,
-                          nth0(I2, RowSpec, _-(X2, _, _)),
-                          X2 =:= X1 + 15,
-                          LinkX is X1 + 12), Links),
+    findall(LinkX-'---',
+            ( nth0(I, RowSpec, R1-(X1, _, _)),
+              I2 is I + 1,
+              nth0(I2, RowSpec, R2-(X2, _, _)),
+              X2 =:= X1 + 15,
+              (   path(R1, e, R2)
+              ;   path(R2, e, R1)
+              ),
+              LinkX is X1 + 12 ), Links),
     append(Boxes, Links, Unsorted),
     keysort(Unsorted, Items),
     render_line_(Items, Line),
@@ -251,13 +327,18 @@ row_middle_(RowSpec, Player) :-
 box_middle_(Room, Player, Atom) :-
     room_title(Room, Name),
     center(Name, 9, Padded),
-    (   Room == Player -> Mark = '@' ; Mark = ' ' ),
+    (   Room == Player       -> Mark = '@'
+    ;   dead_thief_at_(Room) -> Mark = 'x'
+    ;   Mark = ' '
+    ),
     atomic_list_concat(['|', Padded, Mark, '|'], Atom).
 
-draw_links_(Cols) :-
-    findall(Col-'|', member(Col, Cols), Items),
-    render_line_(Items, Line),
-    format("  ~w~n", [Line]).
+%% dead_thief_at_(+Room) is semidet.
+%  盗影出局后仍留在它倒下的房间。终端没有颜色，用 x 顶替 Web 端的灰点。
+dead_thief_at_(Room) :-
+    catch(npc_v2:thief_dead, _, fail),
+    adversary_at(thief, Room).
+
 
 %% render_line_(+Items, -Line) is det.
 %  Items 是 X-Atom 对（按 X 升序），按显示列拼接，空隙补空格。
@@ -341,9 +422,7 @@ here_items_line_ :-
 
 adversary_line_ :-
     findall(Text, (adversary_at(Who, Room),
-                   adversary_title(Who, WhoName),
-                   room_title(Room, RoomName),
-                   format(atom(Text), '~w ~w', [WhoName, RoomName])), Parts),
+                   adversary_text_(Who, Room, ' ', Text)), Parts),
     atomic_list_concat(Parts, ' · ', Joined),
     line('对手', Joined).
 
@@ -473,8 +552,9 @@ show_final :-
 % ===========================================================================
 % 10. map_selfcheck/0 -- 平面图与世界拓扑一致性自检
 %
-%     平面图的房间坐标是硬编码的视觉资产。若甲调整了 world:path/3，
-%     这里会立刻指出「画出来的边」和「能走的边」对不上。
+%     平面图现在由 room_pos/3 + path/3 推出，但「画出来的边」仍可能和
+%     「能走的边」不一致：比如某个模板里两个房间斜着相连，字符画只能画横竖线，
+%     那条边就画不出来。这里把两边对一遍，对不上就指名道姓地报出来。
 %     联调时手动执行 ?- ui:map_selfcheck.
 % ===========================================================================
 
@@ -504,14 +584,19 @@ map_selfcheck :-
 normalise_pair_(A, B, A-B) :- A @< B, !.
 normalise_pair_(A, B, B-A).
 
-drawn_adjacent_(A, B) :- map_row_adjacent_(A, B).
-drawn_adjacent_(A, B) :- map_column_adjacent_(A, B).
-
-map_row_adjacent_(R1, R2) :-
-    ( map_row_1(Rs) ; map_row_2(Rs) ; map_row_3(Rs) ),
-    nth0(I, Rs, R1-_), I2 is I + 1, nth0(I2, Rs, R2-_).
-
-% 上下两排之间画了竖线连接的三处
-map_column_adjacent_(atrium, entrance).
-map_column_adjacent_(observatory, gallery).
-map_column_adjacent_(gallery, gatehouse).
+%% drawn_adjacent_(?A, ?B) is nondet.
+%  字符画上真正画了线的相邻房间对：同一排相邻两列，或上下两排同一列。
+drawn_adjacent_(A, B) :-
+    map_rows_(Rows),
+    member(Row, Rows),
+    nth0(I, Row, A-(X1, _, _)),
+    I2 is I + 1,
+    nth0(I2, Row, B-(X2, _, _)),
+    X2 =:= X1 + 15.
+drawn_adjacent_(A, B) :-
+    map_rows_(Rows),
+    nth0(I, Rows, Row),
+    I2 is I + 1,
+    nth0(I2, Rows, Next),
+    member(A-(X, _, yes), Row),
+    member(B-(X, _, _), Next).

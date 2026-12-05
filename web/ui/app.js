@@ -1,0 +1,380 @@
+/*  app.js -- 星烛档案馆 Web 界面逻辑。负责人：丁。
+ *
+ *  职责划分：所有规则都在 Prolog 里，前端只做三件事 ——
+ *    1. 把 /api/state 返回的快照画成 SVG 地图与状态面板；
+ *    2. 把玩家的命令原样 POST 给 /api/command；
+ *    3. 把返回的文本追加到日志。
+ *  前端不做任何状态推导，避免出现「界面显示的和 Prolog 认为的不一致」。
+ */
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ROOM_W = 140;
+const ROOM_H = 70;
+
+const $ = id => document.getElementById(id);
+const el = (tag, attrs = {}, text) => {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+let state = null;
+
+/* ------------------------------------------------------------------ */
+/* 通信                                                                */
+/* ------------------------------------------------------------------ */
+
+async function api(path, body) {
+  const opts = body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : { method: 'GET' };
+  // no-store：否则浏览器会缓存 /api/state，重开一局后还显示上一局的种子
+  const res = await fetch(path, { ...opts, cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/* ------------------------------------------------------------------ */
+/* 日志                                                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 去掉文本里的 ASCII 地图块。
+ * 浏览器里已经有 SVG 版地图，日志再贴一遍字符画只会淹没事件文本。
+ * 块以「+-----+」这类边框行开始，以「@ = 你」结束，见 ui:show_map/0。
+ */
+function stripAsciiMap(text) {
+  if (!text) return '';
+  const out = [];
+  let inMap = false;
+  for (const line of text.split('\n')) {
+    if (!inMap && /^\s*\+\-{5,}\+/.test(line)) { inMap = true; continue; }
+    if (inMap) {
+      if (/@\s*=\s*你/.test(line)) inMap = false;
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function addLog(text, kind) {
+  if (!text) return;
+  const box = $('log-body');
+  const div = document.createElement('div');
+  div.className = 'entry' + (kind ? ' ' + kind : '');
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearLog() {
+  $('log-body').innerHTML = '';
+}
+
+/* ------------------------------------------------------------------ */
+/* 地图                                                                */
+/* ------------------------------------------------------------------ */
+
+function roomById(id) {
+  return state.rooms.find(r => r.id === id);
+}
+
+function centre(r) {
+  return [r.x + ROOM_W / 2, r.y + ROOM_H / 2];
+}
+
+function renderMap() {
+  const svg = $('map');
+  svg.innerHTML = '';
+  // 画布大小由后端按当前模板给出：不同模板的图宽高不同
+  svg.setAttribute('viewBox', `0 0 ${state.canvasW} ${state.canvasH}`);
+
+  // 1. 先画连线，房间方块后画会盖住线头，看起来正好接在边框上
+  for (const [a, b] of state.links) {
+    const ra = roomById(a), rb = roomById(b);
+    if (!ra || !rb) continue;
+    const [x1, y1] = centre(ra), [x2, y2] = centre(rb);
+    svg.appendChild(el('line', {
+      x1, y1, x2, y2,
+      stroke: '#3a404c', 'stroke-width': 2
+    }));
+  }
+
+  // 2. 房间
+  for (const r of state.rooms) {
+    const here = r.id === state.room;
+    const reachable = state.exits.some(e => e.to === r.id);
+
+    const g = el('g', { class: 'room' });
+
+    g.appendChild(el('rect', {
+      x: r.x, y: r.y, width: ROOM_W, height: ROOM_H, rx: 9,
+      fill: here ? '#1f2a22' : '#1b1f27',
+      stroke: here ? 'var(--player)' : (reachable ? '#4a5262' : '#2c313b'),
+      'stroke-width': here ? 2.5 : 1.5
+    }));
+
+    g.appendChild(el('text', {
+      x: r.x + ROOM_W / 2,
+      y: r.y + ROOM_H / 2 - 4,
+      'text-anchor': 'middle',
+      'dominant-baseline': 'middle',
+      fill: here ? 'var(--player)' : '#d7d9de',
+      'font-size': 16,
+      'font-weight': here ? 600 : 400
+    }, r.title));
+
+    // 房间底部的标记行：玩家 / 对手 / 物品
+    const marks = [];
+    if (here) marks.push({ color: 'var(--player)', label: '你' });
+    for (const adv of state.adversaries) {
+      if (adv.room === r.id) {
+        // 盗影出局后不再行动，地图上把它画成一个灰点，和活着的对手区分开
+        marks.push({
+          color: adv.dead ? 'var(--dead)' : (adv.id === 'thief' ? 'var(--thief)' : 'var(--warden)'),
+          label: adv.dead ? adv.title + '（倒下）' : adv.title,
+          dead: !!adv.dead
+        });
+      }
+    }
+    // 星核在被拾走之前，全图都能看到它在哪个房间
+    if (state.coreRoom === r.id) {
+      marks.push({ color: 'var(--core)', label: '星核', core: true });
+    }
+    if (here) {
+      for (const item of state.ground) {
+        if (item.id === 'star_core') continue;   // 上面已经加过
+        marks.push({ color: 'var(--core)', label: item.title });
+      }
+    }
+
+    const step = 46;
+    const startX = r.x + ROOM_W / 2 - (marks.length - 1) * step / 2;
+    marks.forEach((m, i) => {
+      const cx = startX + i * step;
+      const cy = r.y + ROOM_H - 13;
+      if (m.core) {
+        // 星核画成菱形，和普通物品的圆点区分开
+        g.appendChild(el('rect', {
+          x: cx - 4, y: cy - 8, width: 8, height: 8,
+          transform: `rotate(45 ${cx} ${cy - 4})`,
+          fill: m.color
+        }));
+      } else if (m.dead) {
+        // 出局的盗影：灰色实心点（比活着的对手大一圈，方便一眼看见）
+        g.appendChild(el('circle', { cx, cy: cy - 4, r: 4.5, fill: m.color }));
+      } else {
+        g.appendChild(el('circle', { cx, cy: cy - 4, r: 3.5, fill: m.color }));
+      }
+      g.appendChild(el('text', {
+        x: cx, y: cy + 8,
+        'text-anchor': 'middle',
+        fill: m.color,
+        'font-size': 10
+      }, m.label));
+    });
+
+    // 可走的房间才显示手型并可点
+    const exit = state.exits.find(e => e.to === r.id);
+    if (exit) {
+      g.style.cursor = 'pointer';
+      g.addEventListener('click', () => runCommand('go ' + exit.dir));
+    }
+
+    svg.appendChild(g);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 状态面板                                                            */
+/* ------------------------------------------------------------------ */
+
+function renderStatus() {
+  const s = state;
+
+  // 灯火条
+  const cells = [];
+  for (let i = 0; i < s.lanternMax; i++) {
+    const on = i < s.lantern;
+    const low = s.lantern <= 3 && on;
+    cells.push(`<div class="cell${on ? (low ? ' low' : ' on') : ''}"></div>`);
+  }
+
+  const inv = s.inventory.length
+    ? s.inventory.map(i => i.title).join('、')
+    : '空';
+
+  const ground = s.ground.length
+    ? s.ground.map(i => i.title).join('、')
+    : '空';
+
+  const advs = s.adversaries
+    .map(a => `${a.title}${a.dead ? '（倒下）' : ''} ${a.roomTitle}`)
+    .join(' · ');
+
+  const carrierWarn = s.carrier === 'marked' ? ' warn' : '';
+  const statusCls = s.status === 'won' ? ' good' : (s.status === 'lost' ? ' warn' : '');
+
+  $('status').innerHTML = `
+    <div class="panel-title">状态</div>
+    <div class="lantern">
+      <div class="bar">${cells.join('')}</div>
+      <div class="num">${s.lantern} / ${s.lanternMax}</div>
+    </div>
+    <div class="fields">
+      <div class="field"><span class="k">位置</span><span class="v">${s.roomTitle}</span></div>
+      <div class="field"><span class="k">阶段</span><span class="v">${s.phaseTitle}</span></div>
+      <div class="field"><span class="k">回合</span><span class="v">${s.turn}</span></div>
+      <div class="field"><span class="k">闸门</span><span class="v">${s.gateTitle}</span></div>
+      <div class="field"><span class="k">标记</span><span class="v${carrierWarn}">${s.carrierTitle}</span></div>
+      <div class="field"><span class="k">背包</span><span class="v">${inv} · ${s.weight}/${s.capacity}</span></div>
+      <div class="field"><span class="k">地上</span><span class="v">${ground}</span></div>
+      <div class="field"><span class="k">对手</span><span class="v">${advs}</span></div>
+      <div class="field"><span class="k">局面</span><span class="v${statusCls}">${s.statusTitle}</span></div>
+      <div class="field"><span class="k">种子</span><span class="v" style="color:#6b7280;font-size:12px">${s.seed} · ${s.map}</span></div>
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------------ */
+/* 快捷按钮                                                            */
+/* ------------------------------------------------------------------ */
+
+function renderQuick() {
+  const box = $('quick');
+  box.innerHTML = '';
+
+  const add = (label, cmd, cls) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.className = cls || '';
+    b.onclick = () => runCommand(cmd);
+    if (state.status !== 'running') b.disabled = true;
+    box.appendChild(b);
+  };
+
+  // 方向：只显示当前房间真的有的出口
+  for (const e of state.exits) {
+    add(`${e.dirTitle} ${e.title}`, `go ${e.dir}`, 'dir');
+  }
+
+  // 地上物品一键拾取；星核残响是即用道具，站在旁边直接引动，不进背包
+  for (const item of state.ground) {
+    if (item.id === 'core_echo') {
+      add('引动残响', 'use core_echo', 'pick');
+    } else {
+      add(`拾取${item.title}`, `take ${item.id}`, 'pick');
+    }
+  }
+
+  add('查看', 'look');
+  add('等待', 'wait');
+
+  if (state.inventory.some(i => i.id === 'lamp_oil')) add('用灯油', 'use lamp_oil');
+  if (state.inventory.some(i => i.id === 'ward_charm')) add('用护符', 'use ward_charm');
+  if (state.inventory.some(i => i.id === 'brass_key')) add('开锁', 'unlock');
+  if (state.room === 'gatehouse') add('撤离', 'escape');
+}
+
+/* ------------------------------------------------------------------ */
+/* 结局                                                                */
+/* ------------------------------------------------------------------ */
+
+function checkEnding() {
+  const old = document.querySelector('.ending');
+  if (old) old.remove();
+  if (state.status === 'running') return;
+
+  const win = state.status === 'won';
+  const wrap = document.createElement('div');
+  wrap.className = 'ending ' + (win ? 'win' : 'lose');
+
+  const detail = win
+    ? `共 ${state.turn} 回合，剩余灯火 ${state.lantern}`
+    : (state.loss ? state.loss.title : '游戏结束');
+
+  wrap.innerHTML = `
+    <div class="card">
+      <h2>${win ? '你跨出了档案馆' : '失败'}</h2>
+      <p>${detail}</p>
+      <button id="again">再来一局</button>
+    </div>
+  `;
+  document.body.appendChild(wrap);
+  $('again').onclick = resetGame;
+}
+
+/* ------------------------------------------------------------------ */
+/* 主流程                                                              */
+/* ------------------------------------------------------------------ */
+
+async function applyState(next) {
+  state = next;
+  renderMap();
+  renderStatus();
+  renderQuick();
+  checkEnding();
+}
+
+async function resetGame() {
+  clearLog();
+  const data = await api('/api/reset', {});
+  addLog('（新的一局开始）');
+  await applyState(data.state);
+}
+
+async function runCommand(cmd) {
+  if (!state || state.status !== 'running') return;
+  addLog(`archive> ${cmd}`, 'cmd');
+
+  const data = await api('/api/command', { cmd });
+  if (data.output) addLog(stripAsciiMap(data.output));
+  if (data.state) await applyState(data.state);
+}
+
+function bindForm() {
+  const form = $('cmd-form');
+  const input = $('cmd');
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const cmd = input.value.trim();
+    if (!cmd) return;
+    input.value = '';
+    await runCommand(cmd);
+  };
+  // ↑↓ 取回历史命令
+  const history = [];
+  let idx = -1;
+  input.addEventListener('keydown', ev => {
+    if (ev.key === 'ArrowUp' && history.length) {
+      idx = Math.max(0, idx < 0 ? history.length - 1 : idx - 1);
+      input.value = history[idx];
+      ev.preventDefault();
+    } else if (ev.key === 'ArrowDown' && history.length) {
+      if (idx >= 0 && idx < history.length - 1) {
+        idx++;
+        input.value = history[idx];
+      } else {
+        idx = -1;
+        input.value = '';
+      }
+      ev.preventDefault();
+    }
+  });
+  form.addEventListener('submit', () => {
+    if (input.value.trim()) history.push(input.value.trim());
+  });
+}
+
+(async function init() {
+  bindForm();
+  try {
+    const data = await api('/api/state');
+    addLog('（已连接。用下方按钮或输入命令开始。）');
+    await applyState(data.state);
+  } catch (e) {
+    addLog('无法连接后端：' + e.message, 'bad');
+  }
+})();

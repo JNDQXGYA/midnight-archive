@@ -14,10 +14,11 @@
 
 :- use_module(library(lists)).
 :- use_module(library(option)).
-:- use_module(library(random), [random/1]).
+:- use_module(library(random), [random/1, random_between/3]).
 :- use_module(world).
 :- use_module(game_state).
 :- use_module(adversary_state).
+:- use_module(npc_v2).
 
 %% perform(+Command,-Outcome) is det.
 %  Outcome = rejected(Reason) | completed(PlayerEvents,EnemyEvents)。
@@ -71,6 +72,10 @@ apply_command_(go(Direction), [moved(From, To)]) :-
     ;   reject_(no_path(Direction))
     ).
 
+%% 星核残响是「立等可用」的地面奇物，不进背包：一碰就散，只能当场引动。
+apply_command_(take(core_echo), _) :-
+    !,
+    reject_(echo_cannot_be_taken).
 apply_command_(take(Item), [took(Item)]) :-
     !,
     (   item_weight(Item, _)
@@ -140,18 +145,43 @@ apply_command_(use(lamp_oil), [used_oil(Old, New)]) :-
     ;   reject_(lantern_full)
     ),
     consume_item(lamp_oil),
-    New is min(Capacity, Old + 4),
+    % 每瓶灯油回 4-6 点（随机）：固定回 4 点时上限 16 永远填不满，
+    % 摇到 6 才有机会顶格，让「什么时候喝」这件事有一点赌的成分。
+    oil_gain_(Gain),
+    New is min(Capacity, Old + Gain),
     set_lantern_energy(New).
 apply_command_(use(ward_charm), [used_charm]) :-
     !,
     require_holding_(ward_charm),
-    carrier_status(Status),
-    (   Status == marked
+    % v1 需要先被标记才有意义；v2 没有标记，护符直接让守夜人不再把玩家当目标。
+    (   npc_v2:enabled
     ->  true
-    ;   reject_(carrier_not_marked)
+    ;   carrier_status(Status),
+        (   Status == marked
+        ->  true
+        ;   reject_(carrier_not_marked)
+        )
     ),
     consume_item(ward_charm),
-    set_carrier_status(unmarked).
+    (   npc_v2:enabled
+    ->  npc_v2:charm_used
+    ;   set_carrier_status(unmarked)
+    ).
+apply_command_(use(core_echo), [used_echo]) :-
+    !,
+    i_am_at(Room),
+    (   at(core_echo, Room)
+    ->  % 站在残响旁边就能直接引动，不必先 take 进背包。
+        % 它是一次性的：引动后原地不再留下任何东西。
+        retract(at(core_echo, Room)),
+        bump_world_version
+    ;   inventory(Items),
+        memberchk(core_echo, Items)
+    ->  consume_item(core_echo)
+    ;   reject_(item_not_here(core_echo))
+    ),
+    % 残响只对盗影生效：让它连晕两个回合，给守夜人贴上来的时间。
+    npc_v2:stun_thief.
 apply_command_(use(Item), _) :-
     !,
     reject_(not_usable(Item)).
@@ -181,12 +211,23 @@ require_holding_(Item) :-
     ;   reject_(not_holding(Item))
     ).
 
+%% oil_gain_(-Gain) is det.
+%  一瓶灯油的回复量，4 到 6 点等概率。
+oil_gain_(Gain) :-
+    random_between(4, 6, Gain).
+
 reject_(Reason) :-
     throw(action_rejected(Reason)).
 
 % ---------------------------------------------------------------------------
 % 回合、随机事件与对手
 % ---------------------------------------------------------------------------
+
+%% draft_probability(-P) is det.
+%  每回合触发穿堂风的概率。抽成具名事实，调难度时只改这一处。
+%  0.10 约为原先 0.20 的一半：平均十回合才被风抽走 1 点灯火，
+%  灯火因此更多用来限制「走远路」，而不是惩罚运气。
+draft_probability(0.10).
 
 draft_event_(Options, Events) :-
     option(draft(Mode), Options, random),
@@ -196,7 +237,8 @@ draft_event_(Options, Events) :-
     ->  Events = []
     ;   Mode == random
     ->  random(R),
-        (   R < 0.20 -> add_draft_(Events) ; Events = [] )
+        draft_probability(P),
+        (   R < P -> add_draft_(Events) ; Events = [] )
     ;   throw(error(domain_error(draft_mode, Mode), perform/3))
     ).
 
@@ -205,8 +247,13 @@ add_draft_([draft(Old, New)]) :-
     New is max(0, Old - 1),
     set_lantern_energy(New).
 
+% v2：两个对手各自执行（各自一条计划，各走一步）；v1：旧的联合计划。
 safe_adversary_turn_(Events) :-
-    (   catch(adversary_state:adversary_turn(Events), Error, true)
+    (   npc_v2:enabled
+    ->  catch(npc_v2:npc_round(Events), Error0,
+              ( print_message(error, Error0),
+                Events = [enemy_wait(npc_runtime_error)] ))
+    ;   catch(adversary_state:adversary_turn(Events), Error, true)
     ->  (   nonvar(Error)
         ->  print_message(error, Error),
             Events = [enemy_wait(adversary_runtime_error)]

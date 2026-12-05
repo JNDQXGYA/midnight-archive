@@ -16,7 +16,14 @@
           [ start/0
           , start/1
           , start/2
+          , start_v2/0
+          , start_v2/1
+          , start_v2/2
+          , start_v2r/0
+          , start_v2r/1
+          , start_v2r/2
           , reset_game/0
+          , reset_game/1
           , run_commands/1
           ]).
 
@@ -28,14 +35,25 @@
 :- use_module(game_state).
 :- use_module(player_actions).
 :- use_module(planner_bridge).
+:- use_module(npc_v2).
 :- use_module(content).
 :- use_module(ui).
 
 %% start is det.
 %  交互式入口。启动时打印命令，满足课程对 start/0 的要求。
+%  每次都换一个随机种子：地图布局、物品位置、对手起点都会不同。
 start :-
-    reset_game,
+    random_between(1, 999983, Seed),
+    start_interactive_(Seed).
+
+%% start_interactive_(+Seed) is det.
+%  交互模式的公共部分：设种子 -> 按该种子摆图 -> 打印横幅与命令 -> 进循环。
+%  种子同时决定地图和穿堂风，所以同一 seed 的可复现性覆盖到「图长什么样」。
+start_interactive_(Seed) :-
+    set_random(seed(Seed)),
+    reset_game(random),
     print_banner_,
+    format("  本局种子 ~w（地图与穿堂风均由它决定；要复现请输入 start(~w).）~n", [Seed, Seed]),
     instructions,
     look,
     repl_.
@@ -56,8 +74,7 @@ start(Commands) :-
 start(Seed) :-
     integer(Seed),
     !,
-    set_random(seed(Seed)),
-    start.
+    start_interactive_(Seed).
 
 %% start(+Seed, +Commands) is det.
 %  固定种子 + 自动执行，用于生成可复现的 transcript。
@@ -69,8 +86,100 @@ start(Seed, Commands) :-
     set_random(seed(Seed)),
     start(Commands).
 
+%% start_v2 is det.
+%  v2 玩法：九房间固定图 + 每个对手各自执行（见 npc_v2.pl）。
+%  地图固定，种子只决定穿堂风；按需求只用单一种子、单一地图测试。
+start_v2 :-
+    random_between(1, 999983, Seed),
+    start_v2_interactive_(Seed).
+
+%% start_v2(+Seed) is det.
+start_v2(Seed) :-
+    integer(Seed),
+    !,
+    start_v2_interactive_(Seed).
+
+%% start_v2(+Seed, +Commands) is det.
+%  固定种子 + 自动执行，用于 v2 的可复现 transcript 与回归。
+start_v2(Seed, Commands) :-
+    integer(Seed),
+    is_list(Commands),
+    !,
+    set_random(seed(Seed)),
+    reset_game(v2),
+    print_banner_,
+    instructions,
+    look,
+    run_commands(Commands).
+
+%% start_v2_interactive_(+Seed) is det.
+start_v2_interactive_(Seed) :-
+    set_random(seed(Seed)),
+    reset_game(v2),
+    print_banner_,
+    format("  本局种子 ~w（v2 固定图 t_v2，种子只决定穿堂风）~n", [Seed]),
+    instructions,
+    look,
+    repl_.
+
+%% start_v2r is det.
+%  v2 随机图玩法：四张九房间模板里按种子抽一张，房间与起点也由种子决定。
+%  固定图的那套入口（start_v2/0,1,2）刻意保留，测试与可复现 transcript 还靠它。
+start_v2r :-
+    random_between(1, 999983, Seed),
+    start_v2r_interactive_(Seed).
+
+%% start_v2r(+Seed) is det.
+start_v2r(Seed) :-
+    integer(Seed),
+    !,
+    start_v2r_interactive_(Seed).
+
+%% start_v2r(+Seed, +Commands) is det.
+start_v2r(Seed, Commands) :-
+    integer(Seed),
+    is_list(Commands),
+    !,
+    set_random(seed(Seed)),
+    reset_game(v2_random),
+    print_banner_,
+    instructions,
+    look,
+    run_commands(Commands).
+
+%% start_v2r_interactive_(+Seed) is det.
+start_v2r_interactive_(Seed) :-
+    set_random(seed(Seed)),
+    reset_game(v2_random),
+    print_banner_,
+    world:current_template(Template),
+    format("  本局种子 ~w（v2 随机图 ~w：地图、房间分配、对手起点都由它决定；~n", [Seed, Template]),
+    format("  要复现这一局就执行 start_v2r(~w)。）~n", [Seed]),
+    instructions,
+    look,
+    repl_.
+
+%% reset_game is det.
+%  固定布局重开一局。测试与 transcript 依赖固定的房间与起点。
 reset_game :-
-    game_state:reset_state,
+    reset_game(fixed).
+
+%% reset_game(+Layout) is det.
+%  Layout = fixed | random | v2 | v2_random。random / v2_random 时房间换位、
+%  起点与物品重新散落，具体摆法由调用前已设好的随机种子决定。
+%  对手层跟着布局走：v2 系列（v2 与 v2_random）用 npc_v2（两个对手各自执行），
+%  其余一律关掉它回到 v1 联合计划，免得上一局开着 v2 忘了关。
+%
+%  这里曾经写成 `Layout == v2`，于是 v2_random 落到 else 分支把 npc_v2 关了 ——
+%  随机图下的对手行为退回 v1 的「一回合只让一个对手动作」，表现为
+%  「盗影动的时候守夜人不动，守夜人动的时候盗影不动」。加新模式时务必同步这里。
+reset_game(Layout) :-
+    (   memberchk(Layout, [v2, v2_random])
+    ->  npc_v2:enable
+    ;   npc_v2:disable
+    ),
+    game_state:reset_state(Layout),
+    npc_v2:reset_npc,
     planner_bridge:plan_cache_clear.
 
 run_commands([]) :-
@@ -153,7 +262,11 @@ dispatch_(Command) :-
                             escape, wait])
     ->  perform(Command, Outcome),
         print_outcome_(Outcome),
-        (   game_status(running) -> look ; true )
+        (   game_status(running)
+        ->  % 移动后连地图一起刷新（丁的 ui:show_move/0），原地动作只报房间
+            (   Command = go(_) -> ui:show_move ; look )
+        ;   true
+        )
     ;   format("无法识别命令：~q。~n", [Command])
     ).
 

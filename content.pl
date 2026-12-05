@@ -20,6 +20,7 @@
           , game_subtitle/1
           , room_title/2
           , room_desc/2
+          , map_title/2
           , item_title/2
           , item_desc/2
           , adversary_title/2
@@ -55,6 +56,9 @@ room_title(observatory, '天文室').
 room_title(entrance,    '入口').
 room_title(gallery,     '长廊').
 room_title(gatehouse,   '闸门').
+% v2 新增的两间（原「北长廊 / 南长廊」，现为展览馆与画室）
+room_title(gallery_north, '展览馆').
+room_title(gallery_south, '画室').
 
 room_desc(entrance,
     '月光下的门槛。门房的灯还亮着，人却不在。').
@@ -70,20 +74,66 @@ room_desc(gallery,
     '历任看守的画像，全都朝着同一扇东门。').
 room_desc(gatehouse,
     '东侧的闸门。门后有日光——如果你能让它开。').
+room_desc(gallery_north,
+    '玻璃展柜一路排到尽头，标签被月光晒得发白，柜里却空了。').
+room_desc(gallery_south,
+    '画架还支着，松节油的气味没散。墙上用粉笔写满了正字，最后一笔朝着闸门那边。').
 
 % ---------------------------------------------------------------------------
-% 物品（4 件，与 world:item_weight/2 一一对应）
+% 地图（按「门是怎么开的」命名；终端横幅与网页状态栏显示这个名字）
+%   v1 七套模板沿用旧图，名字只是方便人认；
+%   v2 六张九房间图是 reset_game(v2_random) 会抽到的那几张：
+%   全格网 / 回廊是九宫格；阶梯 / 天井 / 翼廊 / 凸字是不规则轮廓。
+% ---------------------------------------------------------------------------
+
+map_title(t_grid,    '双排通廊').
+map_title(t_stair,   '阶梯廊').
+map_title(t_lshape,  '折角廊').
+map_title(t_ring,    '回环').
+map_title(t_tower,   '塔楼').
+map_title(t_cross,   '十字廊').
+map_title(t_zigzag,  '锯齿廊').
+map_title(t_v2,      '全格网').
+map_title(t_v2b,     '回廊').
+map_title(t_v2c,     '工字').
+map_title(t_v2d,     '环廊').
+map_title(t_v2e,     '阶梯').
+map_title(t_v2f,     '天井').
+map_title(t_v2g,     '翼廊').
+map_title(t_v2h,     '凸字').
+map_title(Template,  '未命名布局') :- \+ maps_known_(Template).
+
+maps_known_(t_grid).
+maps_known_(t_stair).
+maps_known_(t_lshape).
+maps_known_(t_ring).
+maps_known_(t_tower).
+maps_known_(t_cross).
+maps_known_(t_zigzag).
+maps_known_(t_v2).
+maps_known_(t_v2b).
+maps_known_(t_v2c).
+maps_known_(t_v2d).
+maps_known_(t_v2e).
+maps_known_(t_v2f).
+maps_known_(t_v2g).
+maps_known_(t_v2h).
+
+% ---------------------------------------------------------------------------
+% 物品（v1 四件 + v2 的星核残响）
 % ---------------------------------------------------------------------------
 
 item_title(brass_key,  '黄铜钥匙').
 item_title(lamp_oil,   '灯油').
 item_title(ward_charm, '护符').
 item_title(star_core,  '星核').
+item_title(core_echo,  '星核残响').
 
 item_desc(brass_key,  '冰凉，沉重，只配一把锁。').
-item_desc(lamp_oil,   '恢复 4 点灯火。使用后消耗。').
+item_desc(lamp_oil,   '恢复 4-6 点灯火。使用后消耗。').
 item_desc(ward_charm, '烧掉落在你身上的印记。使用后消耗。').
 item_desc(star_core,  '你来的理由。一旦拿起，就放不下。').
+item_desc(core_echo,  '星核被夺走时留下的余震。就着它当场引动，盗影会连晕两个回合；它拿不走，也带不走。').
 
 % ---------------------------------------------------------------------------
 % 对手
@@ -134,6 +184,7 @@ reject_text(state_changed(I), Text) :-
     item_title(I, Name),
     format(atom(Text), '~w的状态刚刚变了，请重试', [Name]).
 reject_text(core_cannot_be_dropped, '星核一旦拿起就放不下').
+reject_text(echo_cannot_be_taken, '残响一碰就散，拿不走：站在它旁边直接 use core_echo').
 reject_text(not_holding(I), Text) :-
     item_title(I, Name),
     format(atom(Text), '你身上没有~w', [Name]).
@@ -194,6 +245,8 @@ player_event_text(used_oil(Old, New), Text) :-
 
 player_event_text(used_charm, '护符烧尽，身上的印记消失了。').
 
+player_event_text(used_echo, '残响在你掌心炸开，盗影被震得连停两个回合。').
+
 player_event_text(escaped, '你带着星核跨出档案馆。').
 
 player_event_text(waited, '你屏息等了一回合。').
@@ -226,6 +279,18 @@ enemy_event_text(enemy_action(take_core(Place)), Text) :-
 enemy_event_text(enemy_action(secure_core(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '盗影把星核锁进了~w。', [Where]).
+
+enemy_event_text(enemy_action(kill_thief(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人在~w堵住盗影，把它按倒在地；星核脱手落在原地。', [Where]).
+
+enemy_event_text(enemy_action(core_echo_left(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '星核被夺走的瞬间，~w里留下了一团「星核残响」。', [Where]).
+
+enemy_event_text(enemy_action(catch_player(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人在~w抓住了你。', [Where]).
 
 enemy_event_text(enemy_action(mark_carrier(Place)), Text) :-
     room_title(Place, Where),
@@ -297,6 +362,11 @@ planner_error_text(Other, Text) :-
 wait_text(no_legal_action, '当前没有合法动作。').
 wait_text(adversary_failed, '对手回合执行失败。').
 wait_text(adversary_runtime_error, '对手回合出现运行时错误。').
+wait_text(goal_reached, '已经站在目标位置，原地待命。').
+wait_text(settling_deposit, '盗影在库房停了一回合，正准备把星核放回架上。').
+wait_text(thief_stunned, '盗影被星核残响震住，这一回合没能动。').
+wait_text(warden_rest, '守夜人这一回合歇着（它隔一回合行动）。').
+wait_text(npc_runtime_error, '对手回合出现运行时错误。').
 wait_text(Reason, Text) :-
     format(atom(Text), '~w。', [Reason]).
 
@@ -320,8 +390,9 @@ command(look, 'inventory',            '查看背包与负重',              no).
 
 command(item, 'take ITEM',            '拾取本房间的物品',            yes).
 command(item, 'drop ITEM',            '放下物品（星核不能放下）',    yes).
-command(item, 'use lamp_oil',         '恢复 4 点灯火（上限 12）',    yes).
+command(item, 'use lamp_oil',         '恢复 4-6 点灯火（上限 16）',  yes).
 command(item, 'use ward_charm',       '清除追踪标记',                yes).
+command(item, 'use core_echo',        '在本房间引动残响，让盗影眩晕两回合', yes).
 
 command(goal, 'unlock',               '在闸门用黄铜钥匙开门',        yes).
 command(goal, 'escape',               '持星核、门开后在闸门撤离',    yes).

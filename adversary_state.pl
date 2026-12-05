@@ -19,6 +19,8 @@
           [ snapshot_atoms/1
           , current_goal_atoms/1
           , adversary_turn/1
+          , turn_for/2
+          , turn_for/3
           , apply_adversary_action/1
           , apply_atoms/2
           , world_state/1
@@ -56,6 +58,36 @@ adversary_turn(Events) :-
         ],
         Events, Atoms1),
     apply_atoms(Atoms0, Atoms1).
+
+%% turn_for(+Goal, -Events) is det.
+%  v2 用：只给「某一个对手的目标」，让同一套求解器算出只含它自己动作的计划。
+%  缓存键里带目标哈希（adversary_execution:goal_key_/2），所以盗影和守夜人
+%  各自持有各自的剩余计划，互不覆盖，也不需要再串行。
+turn_for(Goal, Events) :-
+    turn_for(Goal, [], Events).
+
+%% turn_for(+Goal, +Options, -Events) is det.
+%  Options 目前只认 fallback_target(+Room)：v2 里两个对手的回退方向不同
+%  （盗影回库房、守夜人回闸门），不能再共用 v1 那个「谁拿到核就追谁」的推断。
+turn_for(Goal, Options, Events) :-
+    game_state:legal_state_snapshot(Atoms0),
+    game_state:world_version(Version),
+    (   opt_target_(Options, Given)
+    ->  Target = Given
+    ;   fallback_target_(Atoms0, Target)
+    ),
+    adversary_execution:adversary_turn(
+        Atoms0,
+        [ version(Version),
+          goal(Goal),
+          fallback_target(Target),
+          solver(adversary_state:solve_with(Goal))
+        ],
+        Events, Atoms1),
+    apply_atoms(Atoms0, Atoms1).
+
+opt_target_([fallback_target(T)|_], T) :- !.
+opt_target_([_|Rest], T) :- opt_target_(Rest, T).
 
 %% snapshot_atoms(-Atoms) is det.
 snapshot_atoms(Atoms) :-

@@ -25,6 +25,7 @@
           , core_recovered/0
           , captured/0
           , reset_state/0
+          , reset_state/1
           , legal_state_snapshot/1
           , current_goal/1
           , inventory_weight/1
@@ -69,7 +70,36 @@
 % 初始化
 % ---------------------------------------------------------------------------
 
+%% reset_state is det.
+%  固定布局重开一局。测试与 transcript 依赖固定的房间与起点。
 reset_state :-
+    reset_state(fixed).
+
+%% reset_state(+Layout) is det.
+%  Layout = fixed | random | v2 | v2_random。
+%    fixed / random  一律先把房间集切回 v1 —— 否则上一局 v2 留下的九间房
+%                    会污染这一局的随机摆法（模板只有七个坐标点）。
+%    v2              九房间固定图（t_v2，含展览馆 / 画室两间侧厅），
+%                    房间与起点都是写死的 —— 测试与 transcript 靠它做基线。
+%    v2_random       九房间**随机图**：四张模板里抽一张，房间分配与起点都由
+%                    种子决定（Web 每局走这条）。
+%  random 会让房间换位、起点与物品重新散落，具体摆法由调用时已设好的随机种子
+%  决定，因此同种子仍是同一张图。
+reset_state(v2) :-
+    !,
+    world:set_room_set(v2),
+    reset_state_(fixed).
+reset_state(v2_random) :-
+    !,
+    world:set_room_set(v2),
+    reset_state_(random).
+reset_state(Layout) :-
+    memberchk(Layout, [fixed, random]),
+    world:set_room_set(v1),
+    reset_state_(Layout).
+
+reset_state_(Layout) :-
+    world:use_layout(Layout),
     retractall(i_am_at(_)),
     retractall(at(_, _)),
     retractall(inventory(_)),
