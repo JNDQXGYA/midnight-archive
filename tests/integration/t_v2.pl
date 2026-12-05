@@ -149,41 +149,68 @@ test(v2_looting_in_the_thiefs_room_grapples) :-
     player_actions:perform(take(lamp_oil), [draft(false)], completed(_, Events)),
     memberchk(enemy_action(grapple_player(atrium)), Events),
     npc_v2:player_stunned,
-    % 被缠住的那一回合：命令被吞掉，但回合照常过去 —— 灯火照扣
+    % 玩家只丢 1 个回合，但盗影被拖住 2 个回合 —— 这才有甩开它的机会
     game_state:lantern_energy(Before),
-    player_actions:perform(go(n), [draft(false)], completed(PlayerEvents, _)),
-    memberchk(tangled(go(n)), PlayerEvents),
+    player_actions:perform(go(n), [draft(false)], completed(PE1, _)),
+    memberchk(tangled(go(n)), PE1),
     game_state:lantern_energy(After),
     assertion(After =:= Before - 1),
-    assertion(\+ npc_v2:player_stunned).
+    % 这一回合结束时玩家已恢复，而盗影还在定身
+    assertion(\+ npc_v2:player_stunned),
+    assertion(npc_v2:thief_stunned),
+    % 下一回合玩家可以正常移动，盗影仍不动
+    game_state:i_am_at(Before_Room),
+    player_actions:perform(go(n), [draft(false)], completed(PE2, _)),
+    assertion(\+ memberchk(tangled(_), PE2)),
+    game_state:i_am_at(After_Room),
+    assertion(Before_Room \== After_Room).
 
 % ---------------------------------------------------------------------------
-% 10. 缠人每局只有一次
+% 10. 缠人不再限次数：只要停下来做事就会被缠
 % ---------------------------------------------------------------------------
 
-test(v2_thief_grapples_only_once_per_game) :-
+test(v2_thief_grapples_repeatedly) :-
     reset_game(v2),
+    % 护符按住守夜人，这条只考盗影
     npc_v2:charm_used,
     give_item_(star_core),
     game_state:set_adversary_location(thief,  atrium),
     game_state:set_adversary_location(warden, gatehouse),
     game_state:set_player_location(atrium),
     game_state:set_lantern_energy(16),
-    % 第一次「停下来」就触发（也是唯一一次）
+    % 第一次停下来：被缠。玩家只丢 1 回合，盗影定身 2 回合
     player_actions:perform(wait, [draft(false)], completed(_, Events1)),
     memberchk(enemy_action(grapple_player(atrium)), Events1),
-    npc_v2:grapple_spent,
-    % 消化掉被缠住的那一回合
+    npc_v2:player_stunned,
+    assertion(npc_v2:thief_stunned),
+    % 消化掉玩家被缠的那一回合
     player_actions:perform(wait, [draft(false)], completed(_, _)),
     assertion(\+ npc_v2:player_stunned),
-    % 之后一直赖在同一间房里做事：它还在，但缠不住你了
-    forall(between(1, 6, _),
-           (   game_state:game_status(running)
-           ->  player_actions:perform(wait, [draft(false)], completed(_, Evs)),
-               assertion(\+ memberchk(enemy_action(grapple_player(_)), Evs))
-           ;   true
-           )),
-    game_state:adversary_at(thief, atrium).
+    % 等盗影也恢复，再停下来一次 —— 仍然会被缠（不限次数）
+    player_actions:perform(wait, [draft(false)], completed(_, _)),
+    player_actions:perform(wait, [draft(false)], completed(_, Events2)),
+    memberchk(enemy_action(grapple_player(atrium)), Events2),
+    assertion(npc_v2:player_stunned).
+
+% ---------------------------------------------------------------------------
+% 10b. 拾取星核的那一回合不算「停下来」
+% ---------------------------------------------------------------------------
+
+test(v2_taking_the_core_does_not_count_as_staying) :-
+    reset_game(v2),
+    npc_v2:charm_used,
+    % 星核放在盗影所在的房间：玩家在它面前把它拿起来
+    game_state:set_adversary_location(thief,  observatory),
+    game_state:set_adversary_location(warden, gatehouse),
+    game_state:set_player_location(observatory),
+    game_state:set_lantern_energy(16),
+    player_actions:perform(take(star_core), [draft(false)], completed(_, Events)),
+    % 拿核这一回合不该被缠 —— 先手抢核是正确打法，不能平白挨一次定身
+    assertion(\+ memberchk(enemy_action(grapple_player(_)), Events)),
+    assertion(\+ npc_v2:player_stunned),
+    % 但下一回合再停下来做事，就照常被缠
+    player_actions:perform(wait, [draft(false)], completed(_, Events2)),
+    memberchk(enemy_action(grapple_player(observatory)), Events2).
 
 % ---------------------------------------------------------------------------
 % 11. 守夜人追的是星核此刻的位置，不是上一回合的旧房间
@@ -242,12 +269,14 @@ test(v2_echo_stuns_thief_for_two_turns) :-
     % 用掉残响的这一回合，盗影晕着不动（剩余 2 → 1）
     player_actions:perform(use(core_echo), [draft(false)], completed(PlayerEvents, Events1)),
     memberchk(used_echo, PlayerEvents),
-    memberchk(enemy_wait(thief_stunned), Events1),
+    % 事件里带来源 echo 与消费前的剩余回合数 2 —— 界面据此说「接下来两个回合」
+    memberchk(enemy_wait(thief_stunned(echo, 2)), Events1),
+    npc_v2:thief_stun_source(echo),
     game_state:adversary_at(thief, Room0),
     npc_v2:thief_stunned,
     % 第二个回合仍然晕着（剩余 1 → 0）
     player_actions:perform(wait, [draft(false)], completed(_, Events2)),
-    memberchk(enemy_wait(thief_stunned), Events2),
+    memberchk(enemy_wait(thief_stunned(echo, 1)), Events2),
     game_state:adversary_at(thief, Room0),
     \+ npc_v2:thief_stunned,
     % 第三个回合才恢复，继续往库房走
@@ -307,6 +336,55 @@ test(v2_transcript_is_reproducible_with_fixed_seed) :-
     % 同种子 + 同输入 → 同轨迹、同结局（胜负不做要求，只要求可复现）
     assertion(Status1 == Status2),
     assertion(S1 == S2).
+
+% ---------------------------------------------------------------------------
+% 13. 穿堂风提前一回合预告
+%
+%  规则：玩家要能看见「下一回合有穿堂风」。为此掷骰被提前一回合，
+%  提示与结算之间必须严格错开一回合 —— 否则玩家看到的预报就是假的。
+% ---------------------------------------------------------------------------
+
+test(v2_draft_is_predicted_one_turn_ahead) :-
+    reset_game(v2),
+    player_actions:reset_draft,
+    assertion(\+ player_actions:draft_incoming),
+    % 手动摆一个「下一回合有风」的预告
+    assertz(player_actions:draft_pending_),
+    assertion(player_actions:draft_incoming),
+    % 这一回合结束，风应当真的吹下来
+    game_state:lantern_energy(Before),
+    player_actions:perform(wait, [draft(random)], completed(PlayerEvents, _)),
+    memberchk(draft(Old, New), PlayerEvents),
+    game_state:lantern_energy(After),
+    % 「扣了多少」不能写死：这一回合末尾还会再掷一次骰决定下下回合，
+    % 如果又掷中，本回合就同时结算两阵。所以只断言性质：
+    %   - 事件里的 draft(Old, New) 确实降了 1
+    %   - 灯火总数不高于 Before - 1
+    assertion(New =:= Old - 1),
+    assertion(After =< Before - 1).
+
+test(v2_draft_off_leaves_no_prediction) :-
+    reset_game(v2),
+    player_actions:reset_draft,
+    player_actions:perform(wait, [draft(false)], completed(PlayerEvents, _)),
+    assertion(\+ memberchk(draft(_, _), PlayerEvents)),
+    assertion(\+ player_actions:draft_incoming).
+
+test(v2_draft_prediction_never_contradicts_the_blow) :-
+    % 统计 40 个回合：预告与实际必须完全吻合，不允许「预告了却没吹」或「没预告却吹了」
+    set_random(seed(999)),
+    reset_game(v2),
+    game_state:set_lantern_energy(16),
+    findall(P-A,
+            (   between(1, 40, _),
+                game_state:game_status(running),
+                (   player_actions:draft_incoming -> P = yes ; P = no ),
+                player_actions:perform(wait, [draft(random)], completed(Ev, _)),
+                (   memberchk(draft(_, _), Ev) -> A = yes ; A = no )
+            ),
+            Pairs),
+    assertion(\+ memberchk(yes-no, Pairs)),   % 预告了却没吹
+    assertion(\+ memberchk(no-yes, Pairs)).   % 没预告却吹了
 
 :- end_tests(v2).
 

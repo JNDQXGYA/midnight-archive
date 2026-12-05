@@ -14,6 +14,8 @@
 :- module(player_actions,
           [ perform/2
           , perform/3
+          , draft_incoming/0
+          , reset_draft/0
           ]).
 
 :- use_module(library(lists)).
@@ -23,6 +25,10 @@
 :- use_module(game_state).
 :- use_module(adversary_state).
 :- use_module(npc_v2).
+
+% 下一回合会不会吹穿堂风。提前一回合决定，好让玩家看见预告 ——
+% 见 draft_event_/2 的说明。
+:- dynamic draft_pending_/0.
 
 %% perform(+Command,-Outcome) is det.
 %  Outcome = rejected(Reason) | completed(PlayerEvents,EnemyEvents)。
@@ -273,18 +279,61 @@ reject_(Reason) :-
 %  灯火因此更多用来限制「走远路」，而不是惩罚运气。
 draft_probability(0.10).
 
+%% draft_event_(+Options, -Events) is det.
+%  穿堂风：**提前一回合**决定，下一回合才真的吹。
+%
+%  为什么不能当场掷骰：玩家需要看到「下一回合有穿堂风」这条预告，
+%  否则它只是一个看不见的运气惩罚 —— 而这游戏里每一格灯火都要算计。
+%  改成预判之后，玩家可以据此决定「这回合要不要多停一步」。
+%
+%  实现上只有一处状态：draft_pending_/0。本回合没有待吹的风时掷一次骰，
+%  中了就记下；下回合消费它并在同一回合重新掷下一次。这样「有风」和
+%  「没风」严格交替地按概率出现，且永远是提前一回合告知。
+%
+%  Options 仍保留 draft(true/false) 用于测试确定化：
+%      draft(false)  彻底关闭（不掷骰、不预告）
+%      draft(true)   每一步都吹（用于验证结算顺序）
+%      draft(random) 按 draft_probability/1 掷骰（默认）
 draft_event_(Options, Events) :-
     option(draft(Mode), Options, random),
-    (   Mode == true
-    ->  add_draft_(Events)
-    ;   Mode == false
+    (   Mode == false
     ->  Events = []
+    ;   Mode == true
+    ->  add_draft_(Events)
     ;   Mode == random
-    ->  random(R),
-        draft_probability(P),
-        (   R < P -> add_draft_(Events) ; Events = [] )
+    ->  consume_pending_draft_(Events),
+        schedule_next_draft_
     ;   throw(error(domain_error(draft_mode, Mode), perform/3))
     ).
+
+%% consume_pending_draft_(-Events) is det.
+%  上一回合预告过的风，这一回合结算。
+consume_pending_draft_(Events) :-
+    (   draft_pending_
+    ->  retractall(draft_pending_),
+        add_draft_(Events)
+    ;   Events = []
+    ).
+
+%% schedule_next_draft_ is det.
+%  决定下一回合吹不吹。掷骰只在这里发生，所以预告永远比实际早一回合。
+schedule_next_draft_ :-
+    random(R),
+    draft_probability(P),
+    (   R < P
+    ->  assertz(draft_pending_)
+    ;   true
+    ).
+
+%% draft_incoming is semidet.
+%  下一回合有穿堂风 —— 界面据此提示玩家。
+draft_incoming :-
+    draft_pending_.
+
+%% reset_draft is det.
+%  每局重开时清掉待吹的风。不这么做的话，上一局攒下的 pending 会带进新局。
+reset_draft :-
+    retractall(draft_pending_).
 
 add_draft_([draft(Old, New)]) :-
     lantern_energy(Old),

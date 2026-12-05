@@ -8,7 +8,7 @@
  *  全链路，并验证两件事：
  *    1. 对手动作不会递增 world_version（否则缓存每回合失效）；
  *    2. 玩家拿到星核后，对手的目标变成 recover，且计划里真的出现
- *       mark_carrier / seal_exit / capture_carrier。
+ *       mark_carrier / capture_carrier。
  */
 
 :- use_module('../../adversary_state.pl').
@@ -90,8 +90,13 @@ test_recover_plan :-
     check(( solve_problem(Spec, [], Outcome), Outcome = plan(Plan) ),
           'plan: a recover plan exists'),
     check(( memberchk(mark_carrier(_), Plan) ), 'plan: contains mark_carrier'),
-    check(( memberchk(seal_exit(_), Plan) ), 'plan: contains seal_exit'),
     check(( memberchk(capture_carrier(_), Plan) ), 'plan: contains capture_carrier'),
+    (   append(_, [capture_carrier(_)|_], Plan),
+        append(_, [mark_carrier(_)|_], Plan)
+    ->  nth1(IM, Plan, mark_carrier(_)), nth1(IC, Plan, capture_carrier(_)),
+        check(IM < IC, 'plan: mark_carrier comes before capture_carrier')
+    ;   check(fail, 'plan: both actions present for the ordering check')
+    ),
     length(Plan, N),
     check(N > 3, 'plan: capture needs several cooperation steps').
 

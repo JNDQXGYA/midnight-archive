@@ -222,7 +222,7 @@ replace_phase_(Phase) :-
     assertz(phase(Phase)).
 
 set_gate_state(State) :-
-    memberchk(State, [locked, open, sealed]),
+    memberchk(State, [locked, open]),
     gate_state(Old),
     (   State == Old
     ->  true
@@ -230,7 +230,8 @@ set_gate_state(State) :-
         bump_world_version
     ).
 
-% 对手 seal_exit 使用此内部谓词，不递增玩家侧世界版本。
+% 玩家 unlock 走 set_gate_state/1（会 bump 版本）；这个内部谓词不递增版本，
+% 留给「只想改状态、不惊动计划缓存」的场合。
 replace_gate_state_(State) :-
     retractall(gate_state(_)),
     assertz(gate_state(State)).
@@ -342,9 +343,11 @@ require_one_core_(CoreAtoms) :-
 phase_atom_(race, phase_race).
 phase_atom_(recover, phase_recover).
 
+% 闸门只有两种状态映射到 PDDL：locked 与 open 都是「还没被封」。
+% v3 没有封门动作，所以不存在 exit_sealed —— 闸门开局就是锁着的，
+% 玩家用黄铜钥匙开锁，守夜人全程不碰门。
 gate_atom_(locked, exit_unsealed).
-gate_atom_(open, exit_unsealed).
-gate_atom_(sealed, exit_sealed).
+gate_atom_(open,   exit_unsealed).
 
 carrier_atom_(unmarked, carrier_unmarked).
 carrier_atom_(marked, carrier_marked).

@@ -16,6 +16,7 @@
   --thief:     #e05252;
   --warden:    #e0913c;
   --core:      #f2c94c;
+  --key:       #7fb2e5;
   --dead:      #7a808c;
   --danger:    #e05252;
   --radius:    10px;
@@ -202,7 +203,7 @@ header .sub {
 .rules-section li {
   font-size: 13.5px;
   line-height: 1.65;
-  color: #c9ccd2;
+  color: var(--text);
 }
 
 .rules-section li::marker { color: #4a5262; }
@@ -378,6 +379,25 @@ main {
 .log-body .entry.cmd { color: var(--gold); }
 .log-body .entry.bad { color: var(--danger); }
 
+/* 穿堂风预告：红色，比普通日志更醒目 —— 它是玩家要做决策的信号 */
+.log-body .entry.draft {
+  color: var(--danger);
+  font-weight: 600;
+  padding: 4px 0;
+}
+.log-body .entry.draft-over { color: var(--muted); }
+
+/* 需要立刻知道的事件：被缠住、盗影被震住。
+ * 用暖橙 + 左侧竖条，和红色（危险 / 穿堂风）区分开，
+ * 但同样一眼能从灰色正文里跳出来。 */
+/* 需要立刻知道的事件：盗影缠住你、盗影变得虚弱。
+ * 只靠橙色 + 加粗把它从灰色正文里拉出来，不加边框和底色 ——
+ * 日志本身已经很密，多一层装饰反而更乱。 */
+.log-body .entry.alert {
+  color: #f0a04b;
+  font-weight: 600;
+}
+
 /* ---------- 底部命令区 ---------- */
 
 footer {
@@ -430,7 +450,7 @@ button.pick::before { content: "＋ "; color: var(--gold); }
 }
 
 #cmd:focus { border-color: var(--gold); }
-#cmd::placeholder { color: #5c616b; }
+#cmd::placeholder { color: var(--muted); }
 
 #cmd-form button {
   padding: 0 22px;

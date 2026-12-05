@@ -143,9 +143,14 @@ function renderMap() {
     if (state.coreRoom === r.id) {
       marks.push({ color: 'var(--core)', label: '星核', core: true });
     }
+    // 黄铜钥匙同样全程可见 —— 它和星核是胜利必需的两件东西
+    if (state.keyRoom === r.id) {
+      marks.push({ color: 'var(--key)', label: '钥匙', core: true });
+    }
     if (here) {
       for (const item of state.ground) {
-        if (item.id === 'star_core') continue;   // 上面已经加过
+        // 星核与钥匙已经有专属标记，别重复画
+        if (item.id === 'star_core' || item.id === 'brass_key') continue;
         marks.push({ color: 'var(--core)', label: item.title });
       }
     }
@@ -232,6 +237,9 @@ function renderStatus() {
       <div class="field"><span class="k">背包</span><span class="v">${inv} · ${s.weight}/${s.capacity}</span></div>
       <div class="field"><span class="k">地上</span><span class="v">${ground}</span></div>
       <div class="field"><span class="k">对手</span><span class="v">${advs}</span></div>
+      ${s.draftIncoming
+        ? '<div class="field"><span class="k">预警</span><span class="v warn">下回合有穿堂风</span></div>'
+        : ''}
       <div class="field"><span class="k">局面</span><span class="v${statusCls}">${s.statusTitle}</span></div>
       <div class="field"><span class="k">种子</span><span class="v" style="color:#6b7280;font-size:12px">${s.seed} · ${s.map}</span></div>
     </div>
@@ -383,10 +391,12 @@ async function applyState(next) {
   renderStatus();
   renderQuick();
   checkEnding();
+  announceDraft();
 }
 
 async function resetGame() {
   clearLog();
+  draftAnnounced = false;
   const data = await api('/api/reset', {});
   addLog('（新的一局开始）');
   await applyState(data.state);
@@ -397,8 +407,57 @@ async function runCommand(cmd) {
   addLog(`archive> ${cmd}`, 'cmd');
 
   const data = await api('/api/command', { cmd });
-  if (data.output) addLog(stripAsciiMap(data.output));
+  if (data.output) addOutput(data.output);
   if (data.state) await applyState(data.state);
+}
+
+/**
+ * 把后端返回的一段输出写进记录，逐行判断是否该高亮。
+ *
+ * 约定：含 ◤ 的行是「需要你立刻知道的事」——被缠住、盗影被震住。
+ * 这些不在 Prolog 侧染色（后端不该管显示），而是打一个可见的标记字符，
+ * 由前端负责样式。
+ *
+ * 注意判定用的是「包含」而不是「以…开头」：终端输出里 ◤ 前面还有事件前缀
+ * （`  × ◤ 盗影被震住…`），按行首匹配会永远不成立 —— 之前那版就是这么失效的。
+ * 标记字符本身会在渲染时去掉，玩家看不到它。
+ */
+function addOutput(text) {
+  const cleaned = stripAsciiMap(text);
+  if (!cleaned) return;
+  for (const line of cleaned.split('\n')) {
+    if (!line.trim()) continue;
+    if (line.includes('◤')) {
+      // 去掉事件前缀（× 或 ·）与标记字符，只留下正文
+      const body = line
+        .replace(/^\s*[×·›]\s*/, '')
+        .replace(/^\s*◤\s*/, '')
+        .trim();
+      addLog(body, 'alert');
+    } else {
+      addLog(line, null);
+    }
+  }
+}
+
+/* 穿堂风预告。
+ *
+ * 后端提前一回合决定「下一回合吹不吹」，这里只在**状态变化的那一刻**往记录里
+ * 写一行红色提示 —— 不能每回合都写，否则日志会被同一条提示刷满。
+ * 开头那句「下回合」之所以成立，是因为判定发生在玩家行动结算之后、对手行动之前。
+ */
+let draftAnnounced = false;
+
+function announceDraft() {
+  if (!state) return;
+  const incoming = !!state.draftIncoming;
+
+  if (incoming && !draftAnnounced) {
+    addLog('◤ 下一回合有穿堂风；灯火将再降 1 点。', 'draft');
+  } else if (!incoming && draftAnnounced) {
+    addLog('（穿堂风已过。）', 'draft-over');
+  }
+  draftAnnounced = incoming;
 }
 
 function bindForm() {

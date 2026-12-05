@@ -180,6 +180,7 @@ reset_game(Layout) :-
     ),
     game_state:reset_state(Layout),
     npc_v2:reset_npc,
+    player_actions:reset_draft,
     planner_bridge:plan_cache_clear.
 
 run_commands([]) :-

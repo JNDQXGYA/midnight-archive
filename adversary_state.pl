@@ -176,7 +176,6 @@ remove_atom_(player_has_core) :-
 
 % 闸门与标记是"状态机赋值"，由对应的新增原子覆盖。
 remove_atom_(exit_unsealed) :- !.
-remove_atom_(exit_sealed) :- !.
 remove_atom_(carrier_unmarked) :- !.
 remove_atom_(carrier_marked) :- !.
 
@@ -212,11 +211,6 @@ add_atom_(core_recovered) :-
 add_atom_(captured) :-
     !,
     assertz(game_state:captured).
-
-add_atom_(exit_sealed) :-
-    !,
-    retractall(game_state:gate_state(_)),
-    assertz(game_state:gate_state(sealed)).
 
 % 对手的领域里没有"解除封锁"的动作，正常不会出现；万一出现，按 open 处理，
 % 因为快照里 open 与 locked 都映射成 exit_unsealed，自洽。

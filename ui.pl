@@ -406,6 +406,7 @@ show_state :-
     phase(Phase), phase_title(Phase, PhaseText),
     line('阶段', PhaseText),
     core_line_,
+    key_line_,
     lantern_,
     turn(Turn),
     line('回合', Turn),
@@ -433,9 +434,19 @@ core_line_ :-
     ;   line('星核', '已入库')
     ).
 
+%% key_line_ is det.
+%  黄铜钥匙的位置同样公开：和星核一起构成胜利条件，玩家不该靠碰运气找它。
+key_line_ :-
+    (   inventory(Items), memberchk(brass_key, Items)
+    ->  line('钥匙', '在你手上')
+    ;   at(brass_key, Room)
+    ->  room_title(Room, Name),
+        line('钥匙', Name)
+    ;   line('钥匙', '不见了')
+    ).
+
 lantern_ :-
-    lantern_energy(Energy),
-    lantern_capacity(Capacity),
+    lantern_energy(Energy),    lantern_capacity(Capacity),
     lantern_bar_(Energy, Capacity, Bar),
     format(atom(Value), '~w  ~w / ~w', [Bar, Energy, Capacity]),
     line('灯火', Value).

@@ -56,12 +56,9 @@ preconditions(mark_carrier(Loc),
               [ phase_recover, thief_at(Loc), player_at(Loc),
                 player_has_core, carrier_unmarked ]).
 
-preconditions(seal_exit(Loc),
-              [ phase_recover, warden_at(Loc), exit(Loc), exit_unsealed ]).
-
 preconditions(capture_carrier(Loc),
               [ phase_recover, warden_at(Loc), player_at(Loc),
-                player_has_core, carrier_marked, exit_sealed ]).
+                player_has_core, carrier_marked ]).
 
 % effect(Action, Added, Deleted)
 % Deleted 的元素是 del(Atom) 或 del_all(Functor)，后者用于"状态机赋值"，
@@ -82,14 +79,8 @@ effect(secure_core(_Loc),
 effect(mark_carrier(_Loc),
        [ carrier_marked ], [ del(carrier_unmarked) ]).
 
-effect(seal_exit(_Loc),
-       [ exit_sealed ], [ del(exit_unsealed) ]).
-
 effect(capture_carrier(_Loc),
        [ captured, core_recovered ], [ del(player_has_core) ]).
-
-effect(seal_exit(_),
-       [ gate(sealed) ], [ del_all(gate) ]).
 
 effect(capture_carrier(_),
        [ core_recovered ], [ del_all(carrier) ]).

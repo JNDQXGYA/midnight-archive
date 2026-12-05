@@ -274,6 +274,12 @@ state_dict(State) :-
     ->  CoreRoomJson = CoreRoom
     ;   CoreRoomJson = null
     ),
+    % 黄铜钥匙同样全程可见：它是胜利必需的两件东西之一，
+    % 玩家不该靠逐间搜索去碰运气找它。拿到手后变 null。
+    (   game_state:at(brass_key, KeyRoom)
+    ->  KeyRoomJson = KeyRoom
+    ;   KeyRoomJson = null
+    ),
     findall(_{dir:D, dirTitle:DT, to:To, title:RT},
             ( world:path(Room, D, To),
               content:direction_title(D, DT),
@@ -295,6 +301,11 @@ state_dict(State) :-
     (   catch(npc_v2:thief_stunned, _, fail)
     ->  ThiefStunned = true
     ;   ThiefStunned = false
+    ),
+    % 下一回合有穿堂风：界面上要先提示，玩家才好决定这回合停不停
+    (   catch(player_actions:draft_incoming, _, fail)
+    ->  DraftIncoming = true
+    ;   DraftIncoming = false
     ),
     % 诊断：盗影此刻的目标与计划首步。排查「盗影不动」时要看这个，
     % 它能区分「规划器给不出方向」和「它根本没被要求去取核」。
@@ -338,9 +349,11 @@ state_dict(State) :-
              , capacity: Capacity
              , ground: GroundJson
              , coreRoom: CoreRoomJson
+             , keyRoom: KeyRoomJson
              , exits: ExitsJson
              , adversaries: AdversariesJson
              , thiefStunned: ThiefStunned
+             , draftIncoming: DraftIncoming
              , thiefGoal: ThiefGoalText
              , thiefNext: ThiefNextText
              , rooms: RoomsJson

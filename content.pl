@@ -11,7 +11,7 @@
  *  ui.pl 通过 use_module(content) 使用。
  *
  *  另一项职责：把技术术语翻译成叙事语言。
- *  对手动作名（move_thief、seal_exit……）来自乙的 PDDL 领域，
+ *  对手动作名（move_thief、mark_carrier……）来自乙的 PDDL 领域，
  *  玩家看到的不应是 move_thief(vault,archive)，而是「盗影从库房潜行到档案室」。
  */
 
@@ -152,7 +152,6 @@ phase_title(recover, '追索 · 他们知道你带着它').
 
 gate_title(locked, '上锁').
 gate_title(open,   '已打开').
-gate_title(sealed, '被守夜人封锁').
 
 carrier_title(unmarked, '未标记').
 carrier_title(marked,   '已被标记 · 守夜人能找到你').
@@ -247,9 +246,11 @@ rule_section(thief, '盗影',
              , 缠人(不算,
                     '从它身边跑过去不算 —— 它抓的是停下来的你。被星核残响震住的那两回合它自顾不暇，也缠不了你。')
              , 缠人(结算,
-                    '下一个回合你动不了：命令被吞掉，但回合照常过去 —— 灯火照扣、两个对手照样行动。')
-             , 缠人(只有一次,
-                    '这一手每局只允许一次。用掉之后它仍然跟着你、挡路，但再也拖不住你的脚。')
+                    '下一个回合你动不了：命令被吞掉，但回合照常过去 —— 灯火照扣、两个对手照样行动。它自己也会被拖住两个回合。')
+             , 缠人(不限次数,
+                    '只要你在它所在的房间里停下来做事，它就会再缠一次 —— 没有次数上限。')
+             , 缠人(抢核例外,
+                    '把星核拿起来的那一回合不算「停下来」，先手抢核不会挨这一次定身。')
              , 残响(产生,
                     '星核被它夺走时，原地留下一件「星核残响」。')
              , 残响(使用,
@@ -284,7 +285,7 @@ rule_section(items, '道具一览',
 rule_section(notes, '几个容易踩的点',
              '都是实测踩出来的。',
              [ '拿星核之前你是自由的；拿了之后，每一步都在缩短与守夜人的距离。'
-             , '盗影和你同速，所以到闸门时它多半就在旁边 —— 开锁那一刻几乎必然被缠一次（每局仅一次）。'
+             , '盗影和你同速，所以到闸门时它多半就在旁边 —— 开锁那一刻几乎必然被缠一次，而且会一直缠。'
              , '在闸门口要连续完成 unlock 和 escape 两个动作，中途被缠就会被打断，记得多留 1 回合灯火。'
              , '残响能让盗影停两回合，这是甩开它、或者让守夜人趁机贴上来的唯一手段。'
              , '护符用掉之后守夜人本局都不再追你，但它仍在场、仍会追盗影。'
@@ -299,7 +300,7 @@ action_title(move_warden,      '守夜人移动').
 action_title(take_core,        '夺取星核').
 action_title(secure_core,      '星核入库').
 action_title(mark_carrier,     '标记携带者').
-action_title(seal_exit,        '封锁出口').
+action_title(grapple,          '贴身缠住').
 action_title(capture_carrier,  '抓捕携带者').
 
 % ---------------------------------------------------------------------------
@@ -330,7 +331,7 @@ player_event_text(used_echo, '残响在你掌心炸开，盗影被震得连停�
 
 player_event_text(escaped, '你带着星核跨出档案馆。').
 
-player_event_text(tangled(_), '影子缠住了你的脚踝，这一回合你一步也没能挪动。').
+player_event_text(tangled(_), '◤ 影子缠住了你的脚踝，这一回合你一步也没能挪动。').
 
 player_event_text(waited, '你屏息等了一回合。').
 
@@ -377,15 +378,15 @@ enemy_event_text(enemy_action(catch_player(Place)), Text) :-
 
 enemy_event_text(enemy_action(grapple_player(Place)), Text) :-
     room_title(Place, Where),
-    format(atom(Text), '你停在~w的工夫，盗影从背后缠了上来 —— 下一个回合你会被拖住（这一夜它只有这一次力气）。', [Where]).
+    format(atom(Text), '◤ 你停在~w的工夫，盗影从背后缠住了你 —— 你下一回合动不了，它自己也要缓两个回合。', [Where]).
 
 enemy_event_text(enemy_action(mark_carrier(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '盗影在~w认出了你，留下追踪印记。', [Where]).
 
-enemy_event_text(enemy_action(seal_exit(Place)), Text) :-
+enemy_event_text(enemy_action(grapple(Place)), Text) :-
     room_title(Place, Where),
-    format(atom(Text), '守夜人封住了~w。', [Where]).
+    format(atom(Text), '◤ 你停在~w的工夫，盗影贴上来缠住了你 —— 你下一回合动不了（它也要缓两个回合），而且它已经把你标给了守夜人。', [Where]).
 
 enemy_event_text(enemy_action(capture_carrier(Place)), Text) :-
     room_title(Place, Where),
@@ -405,7 +406,9 @@ enemy_event_text(fallback(Reason), Text) :-
 
 enemy_event_text(enemy_wait(Reason), Text) :-
     wait_text(Reason, Why),
-    format(atom(Text), '对手本回合按兵不动：~w', [Why]).
+    % 「对手本回合按兵不动：」这个前缀已经删掉：wait_text/2 每一条本身
+    % 都写清了原因（虚弱、驻守、已到目标），再加一层前缀只是重复。
+    format(atom(Text), '~w', [Why]).
 
 enemy_event_text(game_message(Message), Text) :-
     format(atom(Text), '~w', [Message]).
@@ -430,6 +433,8 @@ replan_text(player_took_core,
 replan_text(world_changed, '世界状态发生变化。').
 replan_text(plan_exhausted, '原计划已经走完。').
 replan_text(plan_invalid, '原计划失效。').
+replan_text(no_plan_for_grapple, '规划器没能给出贴身动作，已按确定性语义结算。').
+replan_text(no_plan_for_captured, '规划器没能给出收网动作，已按确定性语义结算。').
 replan_text(Reason, Text) :-
     format(atom(Text), '~w。', [Reason]).
 
@@ -451,7 +456,31 @@ wait_text(adversary_failed, '对手回合执行失败。').
 wait_text(adversary_runtime_error, '对手回合出现运行时错误。').
 wait_text(goal_reached, '已经站在目标位置，原地待命。').
 wait_text(settling_deposit, '盗影在库房停了一回合，正准备把星核放回架上。').
-wait_text(thief_stunned, '盗影被星核残响震住，这一回合没能动。').
+% 盗影这一回合不动有两种来源：缠住你之后自己变虚弱（两回合），
+% 或者被你用星核残响震住（两回合）。两者对玩家是同一件事，文案统一成
+% 「虚弱」。不写具体原因，是因为原来那句只会说「被残响震住」，
+% 而绝大多数情况下它其实是被缠人拖住的 —— 那会给出错误的解释。
+% 盗影这一回合不动有两种来源，必须分开说 —— 对玩家是两件完全不同的事：
+%
+%   echo    你引动了星核残响，把它震住。第一回合交代「共两回合」，
+%           第二回合改成「还剩这一回合」，让玩家知道它快醒了。
+%   tangle  它缠住你之后自己也没力气了。不提残响，否则玩家会误以为
+%           自己用过道具。
+%
+% 这里的区分靠事件里携带的来源与剩余回合数（enemy_wait(thief_stunned(Source, Remaining))）。
+% 不反查对手模块的内部状态 —— 文案层只读事件本身携带的信息。
+%
+% 注意 Remaining 是**本回合消费之前**的值：
+%   Remaining >= 2 → 这是刚被震住的第一回合，告诉玩家总共两回合
+%   Remaining =:= 1 → 第二回合，改口成「仍然不能动」，让玩家知道它快醒了
+wait_text(thief_stunned(echo, Remaining), Text) :-
+    (   Remaining >= 2
+    ->  Text = '◤ 盗影被星核残响震住，接下来两个回合不能动。'
+    ;   Text = '◤ 盗影被星核残响震住，这一回合仍然不能动。'
+    ).
+wait_text(thief_stunned(tangle, _Remaining), '◤ 盗影缠住你后变得虚弱，这一回合没能动。').
+% 兜底：来源未知时不要瞎猜具体原因
+wait_text(thief_stunned(_Source, _Remaining), '◤ 盗影这一回合没能动。').
 wait_text(warden_rest, '守夜人这一回合歇着（它隔一回合行动）。').
 wait_text(warden_guarding, '守夜人站在星核旁边没走 —— 它就守在那儿。').
 wait_text(npc_runtime_error, '对手回合出现运行时错误。').

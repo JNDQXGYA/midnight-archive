@@ -52,8 +52,8 @@
           , thief_dead/0
           , stun_thief/0
           , thief_stunned/0
+          , thief_stun_source/1
           , player_stunned/0
-          , grapple_spent/0
           , warden_guarding/0
           , thief_pending_plan/1
           ]).
@@ -66,8 +66,12 @@
 
 :- dynamic enabled_/0.
 :- dynamic thief_dead_/0.
-% 眩晕剩余回合数（不是布尔）。残响一次震两回合，所以这里要能记 2。
+% 眩晕剩余回合数（不是布尔）。残响与缠身都要求「连停两回合」，所以能记 2。
 :- dynamic thief_stun_turns_/1.
+% 这两回合是被什么弄得动不了的：echo（星核残响）| tangle（缠住你之后虚弱）。
+% 界面文案必须按来源分开说 —— 对玩家这是两件完全不同的事，
+% 一句「被残响震住」用在缠身的情况下就是错的。
+:- dynamic thief_stun_source_/1.
 :- dynamic echo_dropped_/0.
 :- dynamic deposit_ready_/0.
 :- dynamic ignores_player_/0.
@@ -81,9 +85,6 @@
 % 只在「命令刚生效、对手还没动」的那一刻写入（见 note_player_command/1），
 % 因为盗影随后会自己走一步 —— 等回合末再看同室不同室，就成了巧合而不是选择。
 :- dynamic stay_with_thief_/1.
-% 本局那一次「缠住玩家」是否已经用掉（每局只允许一次，用掉之后不再眩晕，
-% 但盗影仍在场、仍跟着玩家 —— 它挡残响、维持压迫感的作用不变）。
-:- dynamic grapple_spent_/0.
 % 本回合开始时，盗影是否已经持核。
 % 守夜人只用它做一件事：盗影「刚夺走星核」的那一回合还没反应过来（回闸门），
 % 下一回合起才开始追。**追的位置永远是盗影此刻所在的房间**，不是上一回合的
@@ -102,20 +103,19 @@ enabled :- enabled_.
 reset_npc :-
     retractall(thief_dead_),
     retractall(thief_stun_turns_(_)),
+    retractall(thief_stun_source_(_)),
     retractall(echo_dropped_),
     retractall(deposit_ready_),
     retractall(ignores_player_),
     retractall(guard_until_(_)),
     retractall(player_stun_turns_(_)),
     retractall(stay_with_thief_(_)),
-    retractall(grapple_spent_),
     retractall(thief_held_at_round_start_),
     retractall(last_goal_(_, _)).
 
 thief_dead :- thief_dead_.
 thief_stunned :- thief_stun_turns_(N), N > 0.
 player_stunned :- player_stun_turns_(N), N > 0.
-grapple_spent :- grapple_spent_.
 ignores_player :- ignores_player_.
 
 %% warden_guarding is semidet.
@@ -137,7 +137,18 @@ charm_used :-
 %  用计数器而不是布尔，是因为两回合要跨两次 thief_turn 递减。
 stun_thief :-
     retractall(thief_stun_turns_(_)),
-    assertz(thief_stun_turns_(2)).
+    assertz(thief_stun_turns_(2)),
+    set_thief_stun_source_(echo).
+
+%% thief_stun_source(-Source) is semidet.
+%  当前这两回合的定身来源：echo | tangle。没有定身时失败。
+thief_stun_source(Source) :-
+    thief_stun_turns_(N), N > 0,
+    thief_stun_source_(Source).
+
+set_thief_stun_source_(Source) :-
+    retractall(thief_stun_source_(_)),
+    assertz(thief_stun_source_(Source)).
 
 % ---------------------------------------------------------------------------
 % 一个对手轮：盗影先动，守夜人后动
@@ -185,7 +196,12 @@ thief_turn(Events) :-
         ->  assertz(thief_stun_turns_(Left))
         ;   true
         ),
-        Events = [enemy_wait(thief_stunned)]
+        % 事件里同时带上来源与**本回合消费前**的剩余回合数。
+        % 界面据此区分「刚被震住，共两回合」和「第二回合，快醒了」：
+        % Remaining >= 2 是前者，=:= 1 是后者。
+        % 带数值而不是让文案层反查内部状态，是为了不把 content 耦合到本模块。
+        (   thief_stun_source_(Src) -> true ; Src = tangle ),
+        Events = [enemy_wait(thief_stunned(Src, Remaining))]
     ;   game_state:game_status(running)
     ->  house_keeping,
         (   settling_deposit
@@ -531,10 +547,16 @@ thief_at_room(Room) :-
 %  算「停下来」的只有不改变所在房间的命令：
 %      take(_) / use(_) / unlock / wait
 %  go / escape 不算 —— 从盗影身边跑过去，它抓不住你。
+%
+%  **例外：拾取星核的那一回合不算。** 拿起星核是这一局里最关键的一步，
+%  它本身已经要付一回合灯火；再叠一次定身会让「先手抢核」这个正确打法
+%  直接变成吃亏。所以要排除掉「本回合刚把 star_core 收进背包」的情况。
+%
 %  另外两条否决：盗影已经被残响震住（它自顾不暇），玩家手上没有星核（它不追你）。
 note_player_command(Command) :-
     retractall(stay_with_thief_(_)),
     (   stationary_command_(Command),
+        \+ just_took_core_(Command),
         \+ thief_dead_,
         \+ thief_stunned,
         player_holds_core,
@@ -543,6 +565,12 @@ note_player_command(Command) :-
     ->  assertz(stay_with_thief_(Room))
     ;   true
     ).
+
+%% just_took_core_(+Command) is semidet.
+%  本回合的命令是不是「把星核拿起来」。
+%  不必去比对背包前后的差异：命令本身就是最可靠的信号 ——
+%  玩家这一回合只有一条命令，take(star_core) 就是拿起星核的那一步。
+just_took_core_(take(star_core)).
 
 stationary_command_(take(_)).
 stationary_command_(use(_)).
@@ -570,22 +598,45 @@ round_bookkeeping_(Events) :-
 %% maybe_grapple_(-Events) is det.
 %  玩家这一回合是否「停在盗影房间里做了事」？是就缠住他一次。
 %
-%  **每局只允许一次**（grapple_spent_）。理由很实际：盗影与玩家同速，
-%  一旦贴上就永远同室，若允许反复触发，玩家每次在闸门前 unlock 都要被定身，
-%  这局在数学上就赢不了。限制成一次之后，那一缠变成「一次警告」：
-%  玩家被拖住一回、看清盗影的威胁，之后靠路线和残响脱身。
-%  用掉之后它仍然跟着你（挡残响、占住房间、维持压迫感），只是不再定身。
+%  **不再限制次数**：只要条件满足就能反复缠。早先限制成「每局一次」，
+%  是因为盗影与玩家同速、一旦贴上就永远同室，反复触发会把玩家锁死在
+%  闸门口。现在同速问题由另外两条规则化解：
+%    - 拾取星核的那一回合不计入（见 note_player_command/1），
+%      开局抢核不会平白挨一次定身；
+%    - 缠住期间玩家不动，因此不会在眩晕中再次被判「停下来」。
+%  于是「反复被缠」变成一种持续压力，而不是一次性的意外。
+%
+% 眩晕时长 1 回合：被盗影缠住之后，你丢一次行动。
+%
+% 关键是**盗影也会被拖住两个回合**（见下面的 tangle 结算）：
+% 它贴住你的代价是自己的速度也降下来，否则同速追击下它会永远贴着你，
+% 玩家连一次「拉开门」的空隙都没有。
 maybe_grapple_(Events) :-
     (   stay_with_thief_(Room)
     ->  retractall(stay_with_thief_(_)),
         (   game_state:game_status(running),
-            \+ grapple_spent_
+            % 已经晕着就不再叠（否则每次结算都重置，会无限延长）
+            \+ player_stunned
         ->  assertz(player_stun_turns_(1)),
-            assertz(grapple_spent_),
+            tangle_thief_(2),
             Events = [enemy_action(grapple_player(Room))]
         ;   Events = []
         )
     ;   Events = []
+    ).
+
+%% tangle_thief_(+Turns) is det.
+%  盗影缠住你之后自己也要缓两个回合 —— 它就缠在你身上，跑不动。
+%  与「星核残响」共用同一个计数器：两者都是「盗影接下来几回合不动」，
+%  取较长的那一个（残响本来就要求玩家付出一次道具，不该被缠人冲短）。
+tangle_thief_(Turns) :-
+    (   thief_stun_turns_(Old), Old >= Turns
+    ->  % 已经有更长的定身（例如玩家先用了残响）。保留原有的来源 ——
+        % 残响是玩家主动付了道具换来的，不该被缠身改写成「虚弱」。
+        true
+    ;   retractall(thief_stun_turns_(_)),
+        assertz(thief_stun_turns_(Turns)),
+        set_thief_stun_source_(tangle)
     ).
 
 consume_player_stun_ :-
