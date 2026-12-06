@@ -52,7 +52,7 @@ test_validate :-
     check(\+ legal_action(Atoms, move_thief(vault,atrium)), 'illegal: no link vault->atrium'),
     check(\+ legal_action(Atoms, take_core(vault)), 'illegal: core is not in the vault'),
     check(\+ legal_action(Atoms, secure_core(vault)), 'illegal: thief holds no core yet'),
-    check(\+ legal_action(Atoms, capture_carrier(atrium)), 'illegal: nothing marked/sealed'),
+    check(\+ legal_action(Atoms, capture_carrier(atrium)), 'illegal: carrier is not marked yet'),
     check(( missing_preconditions(Atoms, take_core(vault), Missing),
             Missing == [core_at(vault)] ),
           'diagnostics: reports exactly the missing atom'),
@@ -74,10 +74,11 @@ test_apply :-
     check(( memberchk(carrier_marked, Atoms3),
             \+ memberchk(carrier_unmarked, Atoms3) ),
           'apply: mark replaces the previous carrier status'),
-    apply_action(Atoms0, seal_exit(atrium), Atoms4),
-    check(( memberchk(exit_sealed, Atoms4),
-            \+ memberchk(exit_unsealed, Atoms4) ),
-          'apply: seal replaces the previous gate state').
+    apply_action(Atoms0, capture_carrier(atrium), Atoms4),
+    check(( memberchk(captured, Atoms4),
+            memberchk(core_recovered, Atoms4),
+            \+ memberchk(player_has_core, Atoms4) ),
+          'apply: capture takes the core and ends the run').
 
 test_simulate :-
     base_atoms(Atoms0),

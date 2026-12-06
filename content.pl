@@ -11,7 +11,7 @@
  *  ui.pl 通过 use_module(content) 使用。
  *
  *  另一项职责：把技术术语翻译成叙事语言。
- *  对手动作名（move_thief、seal_exit……）来自乙的 PDDL 领域，
+ *  对手动作名（move_thief、mark_carrier……）来自乙的 PDDL 领域，
  *  玩家看到的不应是 move_thief(vault,archive)，而是「盗影从库房潜行到档案室」。
  */
 
@@ -20,6 +20,7 @@
           , game_subtitle/1
           , room_title/2
           , room_desc/2
+          , map_title/2
           , item_title/2
           , item_desc/2
           , adversary_title/2
@@ -34,6 +35,7 @@
           , enemy_event_text/2
           , command/4
           , command_group/2
+          , rule_section/4
           ]).
 
 % ---------------------------------------------------------------------------
@@ -55,6 +57,9 @@ room_title(observatory, '天文室').
 room_title(entrance,    '入口').
 room_title(gallery,     '长廊').
 room_title(gatehouse,   '闸门').
+% v2 新增的两间（原「北长廊 / 南长廊」，现为展览馆与画室）
+room_title(gallery_north, '展览馆').
+room_title(gallery_south, '画室').
 
 room_desc(entrance,
     '月光下的门槛。门房的灯还亮着，人却不在。').
@@ -70,20 +75,66 @@ room_desc(gallery,
     '历任看守的画像，全都朝着同一扇东门。').
 room_desc(gatehouse,
     '东侧的闸门。门后有日光——如果你能让它开。').
+room_desc(gallery_north,
+    '玻璃展柜一路排到尽头，标签被月光晒得发白，柜里却空了。').
+room_desc(gallery_south,
+    '画架还支着，松节油的气味没散。墙上用粉笔写满了正字，最后一笔朝着闸门那边。').
 
 % ---------------------------------------------------------------------------
-% 物品（4 件，与 world:item_weight/2 一一对应）
+% 地图（按「门是怎么开的」命名；终端横幅与网页状态栏显示这个名字）
+%   v1 七套模板沿用旧图，名字只是方便人认；
+%   v2 六张九房间图是 reset_game(v2_random) 会抽到的那几张：
+%   全格网 / 回廊是九宫格；阶梯 / 天井 / 翼廊 / 凸字是不规则轮廓。
+% ---------------------------------------------------------------------------
+
+map_title(t_grid,    '双排通廊').
+map_title(t_stair,   '阶梯廊').
+map_title(t_lshape,  '折角廊').
+map_title(t_ring,    '回环').
+map_title(t_tower,   '塔楼').
+map_title(t_cross,   '十字廊').
+map_title(t_zigzag,  '锯齿廊').
+map_title(t_v2,      '全格网').
+map_title(t_v2b,     '回廊').
+map_title(t_v2c,     '工字').
+map_title(t_v2d,     '环廊').
+map_title(t_v2e,     '阶梯').
+map_title(t_v2f,     '天井').
+map_title(t_v2g,     '翼廊').
+map_title(t_v2h,     '凸字').
+map_title(Template,  '未命名布局') :- \+ maps_known_(Template).
+
+maps_known_(t_grid).
+maps_known_(t_stair).
+maps_known_(t_lshape).
+maps_known_(t_ring).
+maps_known_(t_tower).
+maps_known_(t_cross).
+maps_known_(t_zigzag).
+maps_known_(t_v2).
+maps_known_(t_v2b).
+maps_known_(t_v2c).
+maps_known_(t_v2d).
+maps_known_(t_v2e).
+maps_known_(t_v2f).
+maps_known_(t_v2g).
+maps_known_(t_v2h).
+
+% ---------------------------------------------------------------------------
+% 物品（v1 四件 + v2 的星核残响）
 % ---------------------------------------------------------------------------
 
 item_title(brass_key,  '黄铜钥匙').
 item_title(lamp_oil,   '灯油').
 item_title(ward_charm, '护符').
 item_title(star_core,  '星核').
+item_title(core_echo,  '星核残响').
 
 item_desc(brass_key,  '冰凉，沉重，只配一把锁。').
-item_desc(lamp_oil,   '恢复 4 点灯火。使用后消耗。').
+item_desc(lamp_oil,   '恢复 4-6 点灯火。使用后消耗。').
 item_desc(ward_charm, '烧掉落在你身上的印记。使用后消耗。').
 item_desc(star_core,  '你来的理由。一旦拿起，就放不下。').
+item_desc(core_echo,  '星核被夺走时留下的余震。就着它当场引动，盗影会连晕两个回合；它拿不走，也带不走。').
 
 % ---------------------------------------------------------------------------
 % 对手
@@ -101,7 +152,6 @@ phase_title(recover, '追索 · 他们知道你带着它').
 
 gate_title(locked, '上锁').
 gate_title(open,   '已打开').
-gate_title(sealed, '被守夜人封锁').
 
 carrier_title(unmarked, '未标记').
 carrier_title(marked,   '已被标记 · 守夜人能找到你').
@@ -134,6 +184,7 @@ reject_text(state_changed(I), Text) :-
     item_title(I, Name),
     format(atom(Text), '~w的状态刚刚变了，请重试', [Name]).
 reject_text(core_cannot_be_dropped, '星核一旦拿起就放不下').
+reject_text(echo_cannot_be_taken, '残响一碰就散，拿不走：站在它旁边直接 use core_echo').
 reject_text(not_holding(I), Text) :-
     item_title(I, Name),
     format(atom(Text), '你身上没有~w', [Name]).
@@ -159,6 +210,88 @@ direction_title(e, '东').
 direction_title(w, '西').
 
 % ---------------------------------------------------------------------------
+% 规则页（网页右上角「查看规则」/ 终端 rules 命令共用这一份数据）
+%
+%  这里只放**文字**，不放规则判定 —— 真正的规则在 npc_v2 / player_actions /
+%  world 里。所以改玩法时必须顺手回来对一遍这张表，否则界面会开始说假话。
+%  （启动横幅文案早就这么漂过一次，见 web_server:start_web/1 的说明。）
+%
+%  rule_section(+Who, -标题, -一句话定位, -条目列表)
+%      条目是 Atom 或 Compound/2：Compound(标题, 正文) 会渲染成两段，
+%      单独一个 Atom 则渲染成一条要点。
+% ---------------------------------------------------------------------------
+
+rule_section(player, '你',
+             '带着星核从闸门逃出去。',
+             [ '取到「星核」与「黄铜钥匙」，走到闸门 unlock，再 escape。'
+             , '拿起星核那一刻，守夜人的追捕对象就变成了你本人。'
+             , '灯火是唯一的生命线：每回合消耗 1 点，到 0 就判负。'
+             , 储备(来源,
+                    '初始 12 点，上限 16。地图上有三瓶灯油，每瓶随机回复 4-6 点。')
+             , 储备(背包,
+                    '容量 4：灯油、护符、钥匙各占 1，星核占 2 —— 拿着星核时只能再带两样。')
+             , 储备(胜利,
+                    '持星核 + 闸门已开 + 站在闸门，输入 escape。')
+             , 储备(失败,
+                    '灯火耗尽 / 与守夜人同处一室被抓 / 盗影把星核送进库房。')
+             ]).
+rule_section(thief, '盗影',
+             '偷核回库；拿不到就改行缠住你。',
+             [ '一开始它和星核各在一处，直奔天文室去抢那颗星核。'
+             , '抢到之后送去库房：到了先进库房停一回合，下一回合才真正入库 —— 入库即你判负。'
+             , 若玩家先拿到星核(改行,
+                    '它立刻放下本职工作，改成只做一件事：跟着你。')
+             , 缠人(触发,
+                    '它在场、它能动、你手上拿着星核，而且你在它所在的房间里停下来做事（拾取、使用道具、开锁、等待）。')
+             , 缠人(不算,
+                    '从它身边跑过去不算 —— 它抓的是停下来的你。被星核残响震住的那两回合它自顾不暇，也缠不了你。')
+             , 缠人(结算,
+                    '下一个回合你动不了：命令被吞掉，但回合照常过去 —— 灯火照扣、两个对手照样行动。它自己也会被拖住两个回合。')
+             , 缠人(不限次数,
+                    '只要你在它所在的房间里停下来做事，它就会再缠一次 —— 没有次数上限。')
+             , 缠人(抢核例外,
+                    '把星核拿起来的那一回合不算「停下来」，先手抢核不会挨这一次定身。')
+             , 残响(产生,
+                    '星核被它夺走时，原地留下一件「星核残响」。')
+             , 残响(使用,
+                    '站在残响的房间里直接 use core_echo，不必先拾取。盗影连晕两个回合，且它拿不走这件东西。')
+             ]).
+
+rule_section(warden, '守夜人',
+             '全程只有一个差事：抓住拿着星核的人。',
+             [ '不区分身份 —— 谁拿着星核，它就追谁。'
+             , 节奏(隔一回合,
+                    '它隔一个回合才移动一次（奇数回合走、偶数回合歇），速度只有你的一半。')
+             , 节奏(但抓捕不歇,
+                    '抓捕判定每回合都做：它站在那儿歇着的那一回合，你走进它的房间照样被抓。')
+             , 阶段(星核还在地上,
+                    '回到闸门驻守。路上不顺路追人、不抄近道。')
+             , 阶段(有人拿了星核,
+                    '立刻转向追捕。对盗影的反应慢一个回合（它只用回合开始时的信息判断），对你则不迟钝。')
+             , 结算(抓到玩家,
+                    '对局立刻结束，你被判负。')
+             , 结算(抓到盗影,
+                    '星核掉在原地、盗影出局，它则守在赃物旁三个回合看住星核，之后回闸门。')
+             ]).
+
+rule_section(items, '道具一览',
+             '三样东西，各有各的时机。',
+             [ '黄铜钥匙（重 1）—— 开闸门用的，不占回合之外的额外代价。'
+             , '灯油（重 1，三瓶）—— 使用后随机回复 4-6 点灯火，满 16 就喝不下。'
+             , '护符（重 1）—— 使用后本局永久生效：守夜人不再把你当目标（仍会追盗影）。'
+             , '星核残响（重 0，不可拾取）—— 只能就地引动，让盗影连晕两个回合。'
+             ]).
+
+rule_section(notes, '几个容易踩的点',
+             '都是实测踩出来的。',
+             [ '拿星核之前你是自由的；拿了之后，每一步都在缩短与守夜人的距离。'
+             , '盗影和你同速，所以到闸门时它多半就在旁边 —— 开锁那一刻几乎必然被缠一次，而且会一直缠。'
+             , '在闸门口要连续完成 unlock 和 escape 两个动作，中途被缠就会被打断，记得多留 1 回合灯火。'
+             , '残响能让盗影停两回合，这是甩开它、或者让守夜人趁机贴上来的唯一手段。'
+             , '护符用掉之后守夜人本局都不再追你，但它仍在场、仍会追盗影。'
+             ]).
+
+% ---------------------------------------------------------------------------
 % PDDL 动作名 -> 中文（供事件描述与报告引用）
 % ---------------------------------------------------------------------------
 
@@ -167,7 +300,7 @@ action_title(move_warden,      '守夜人移动').
 action_title(take_core,        '夺取星核').
 action_title(secure_core,      '星核入库').
 action_title(mark_carrier,     '标记携带者').
-action_title(seal_exit,        '封锁出口').
+action_title(grapple,          '贴身缠住').
 action_title(capture_carrier,  '抓捕携带者').
 
 % ---------------------------------------------------------------------------
@@ -194,7 +327,11 @@ player_event_text(used_oil(Old, New), Text) :-
 
 player_event_text(used_charm, '护符烧尽，身上的印记消失了。').
 
+player_event_text(used_echo, '残响在你掌心炸开，盗影被震得连停两个回合。').
+
 player_event_text(escaped, '你带着星核跨出档案馆。').
+
+player_event_text(tangled(_), '◤ 影子缠住了你的脚踝，这一回合你一步也没能挪动。').
 
 player_event_text(waited, '你屏息等了一回合。').
 
@@ -227,13 +364,29 @@ enemy_event_text(enemy_action(secure_core(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '盗影把星核锁进了~w。', [Where]).
 
+enemy_event_text(enemy_action(kill_thief(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人在~w堵住盗影，把它按倒在地；星核脱手落在原地。', [Where]).
+
+enemy_event_text(enemy_action(core_echo_left(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '星核被夺走的瞬间，~w里留下了一团「星核残响」。', [Where]).
+
+enemy_event_text(enemy_action(catch_player(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人在~w抓住了你。', [Where]).
+
+enemy_event_text(enemy_action(grapple_player(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '◤ 你停在~w的工夫，盗影从背后缠住了你 —— 你下一回合动不了，它自己也要缓两个回合。', [Where]).
+
 enemy_event_text(enemy_action(mark_carrier(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '盗影在~w认出了你，留下追踪印记。', [Where]).
 
-enemy_event_text(enemy_action(seal_exit(Place)), Text) :-
+enemy_event_text(enemy_action(grapple(Place)), Text) :-
     room_title(Place, Where),
-    format(atom(Text), '守夜人封住了~w。', [Where]).
+    format(atom(Text), '◤ 你停在~w的工夫，盗影贴上来缠住了你 —— 你下一回合动不了（它也要缓两个回合），而且它已经把你标给了守夜人。', [Where]).
 
 enemy_event_text(enemy_action(capture_carrier(Place)), Text) :-
     room_title(Place, Where),
@@ -253,7 +406,9 @@ enemy_event_text(fallback(Reason), Text) :-
 
 enemy_event_text(enemy_wait(Reason), Text) :-
     wait_text(Reason, Why),
-    format(atom(Text), '对手本回合按兵不动：~w', [Why]).
+    % 「对手本回合按兵不动：」这个前缀已经删掉：wait_text/2 每一条本身
+    % 都写清了原因（虚弱、驻守、已到目标），再加一层前缀只是重复。
+    format(atom(Text), '~w', [Why]).
 
 enemy_event_text(game_message(Message), Text) :-
     format(atom(Text), '~w', [Message]).
@@ -278,6 +433,8 @@ replan_text(player_took_core,
 replan_text(world_changed, '世界状态发生变化。').
 replan_text(plan_exhausted, '原计划已经走完。').
 replan_text(plan_invalid, '原计划失效。').
+replan_text(no_plan_for_grapple, '规划器没能给出贴身动作，已按确定性语义结算。').
+replan_text(no_plan_for_captured, '规划器没能给出收网动作，已按确定性语义结算。').
 replan_text(Reason, Text) :-
     format(atom(Text), '~w。', [Reason]).
 
@@ -297,6 +454,36 @@ planner_error_text(Other, Text) :-
 wait_text(no_legal_action, '当前没有合法动作。').
 wait_text(adversary_failed, '对手回合执行失败。').
 wait_text(adversary_runtime_error, '对手回合出现运行时错误。').
+wait_text(goal_reached, '已经站在目标位置，原地待命。').
+wait_text(settling_deposit, '盗影在库房停了一回合，正准备把星核放回架上。').
+% 盗影这一回合不动有两种来源：缠住你之后自己变虚弱（两回合），
+% 或者被你用星核残响震住（两回合）。两者对玩家是同一件事，文案统一成
+% 「虚弱」。不写具体原因，是因为原来那句只会说「被残响震住」，
+% 而绝大多数情况下它其实是被缠人拖住的 —— 那会给出错误的解释。
+% 盗影这一回合不动有两种来源，必须分开说 —— 对玩家是两件完全不同的事：
+%
+%   echo    你引动了星核残响，把它震住。第一回合交代「共两回合」，
+%           第二回合改成「还剩这一回合」，让玩家知道它快醒了。
+%   tangle  它缠住你之后自己也没力气了。不提残响，否则玩家会误以为
+%           自己用过道具。
+%
+% 这里的区分靠事件里携带的来源与剩余回合数（enemy_wait(thief_stunned(Source, Remaining))）。
+% 不反查对手模块的内部状态 —— 文案层只读事件本身携带的信息。
+%
+% 注意 Remaining 是**本回合消费之前**的值：
+%   Remaining >= 2 → 这是刚被震住的第一回合，告诉玩家总共两回合
+%   Remaining =:= 1 → 第二回合，改口成「仍然不能动」，让玩家知道它快醒了
+wait_text(thief_stunned(echo, Remaining), Text) :-
+    (   Remaining >= 2
+    ->  Text = '◤ 盗影被星核残响震住，接下来两个回合不能动。'
+    ;   Text = '◤ 盗影被星核残响震住，这一回合仍然不能动。'
+    ).
+wait_text(thief_stunned(tangle, _Remaining), '◤ 盗影缠住你后变得虚弱，这一回合没能动。').
+% 兜底：来源未知时不要瞎猜具体原因
+wait_text(thief_stunned(_Source, _Remaining), '◤ 盗影这一回合没能动。').
+wait_text(warden_rest, '守夜人这一回合歇着（它隔一回合行动）。').
+wait_text(warden_guarding, '守夜人站在星核旁边没走 —— 它就守在那儿。').
+wait_text(npc_runtime_error, '对手回合出现运行时错误。').
 wait_text(Reason, Text) :-
     format(atom(Text), '~w。', [Reason]).
 
@@ -317,11 +504,13 @@ command(look, 'look',                 '查看当前房间',                no).
 command(look, 'map',                  '画出档案馆平面图',            no).
 command(look, 'status',               '查看完整状态',                no).
 command(look, 'inventory',            '查看背包与负重',              no).
+command(look, 'rules',                '玩法规则：目标与两个对手的行为', no).
 
 command(item, 'take ITEM',            '拾取本房间的物品',            yes).
 command(item, 'drop ITEM',            '放下物品（星核不能放下）',    yes).
-command(item, 'use lamp_oil',         '恢复 4 点灯火（上限 12）',    yes).
+command(item, 'use lamp_oil',         '恢复 4-6 点灯火（上限 16）',  yes).
 command(item, 'use ward_charm',       '清除追踪标记',                yes).
+command(item, 'use core_echo',        '在本房间引动残响，让盗影眩晕两回合', yes).
 
 command(goal, 'unlock',               '在闸门用黄铜钥匙开门',        yes).
 command(goal, 'escape',               '持星核、门开后在闸门撤离',    yes).

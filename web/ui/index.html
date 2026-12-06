@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星烛档案馆：午夜失窃</title>
+  <link rel="stylesheet" href="style.css?v=17">
+</head>
+<body>
+  <div class="app">
+
+    <header>
+      <div class="head-text">
+        <h1>星烛档案馆</h1>
+        <p class="sub">取回天文台的星核，打开撤离闸门并逃出去。</p>
+      </div>
+      <div class="head-actions">
+        <button id="undo-btn" class="ghost-btn" type="button" disabled>回退</button>
+        <button id="restart-btn" class="ghost-btn" type="button">再来一局</button>
+        <button id="rules-btn" class="rules-btn" type="button">查看规则</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="map-panel">
+        <svg id="map" viewBox="0 0 940 340" role="img" aria-label="档案馆平面图"></svg>
+        <div class="legend">
+          <span><i style="background:var(--player)"></i>你</span>
+          <span><i style="background:var(--thief)"></i>盗影</span>
+          <span><i style="background:var(--warden)"></i>守夜人</span>
+          <span><i style="background:var(--core)"></i>地上的物品</span>
+          <span><i style="background:var(--key)"></i>黄铜钥匙</span>
+          <span>点击相邻房间即可移动</span>
+        </div>
+      </section>
+
+      <aside class="side">
+        <div class="status" id="status"></div>
+        <div class="log">
+          <div class="panel-title">记录</div>
+          <div class="log-body" id="log-body"></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer>
+      <div class="quick" id="quick"></div>
+      <form id="cmd-form" autocomplete="off">
+        <input id="cmd" placeholder="输入命令，例如 go n / take brass_key / unlock / escape / wait">
+        <button type="submit">执行</button>
+      </form>
+    </footer>
+
+  </div>
+
+  <!-- 规则页：内容是 Prolog 侧 content:rule_section/4 给的，前端只负责排版 -->
+  <div class="rules-modal" id="rules-modal" hidden>
+    <div class="rules-sheet" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <div class="rules-head">
+        <div>
+          <h2 id="rules-title">玩法规则</h2>
+          <p class="rules-sub">玩家目标、两个对手的行为，以及道具的用法。</p>
+        </div>
+        <button id="rules-close" class="rules-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="rules-body" id="rules-body">
+        <div class="rules-loading">载入中…</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=17"></script>
+</body>
+</html>

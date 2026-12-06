@@ -41,7 +41,6 @@ legal_state_snapshot([ player_at(entrance),
 | `phase(race)` | 阶段 | `phase_race`（0 元原子） |
 | `phase(recover)` | 阶段 | `phase_recover`（0 元原子） |
 | `gate_state(locked)` 或 `gate_state(open)` | 闸门 | `exit_unsealed` |
-| `gate_state(sealed)` | 闸门 | `exit_sealed` |
 | `carrier_status(unmarked)` | 标记 | `carrier_unmarked` |
 | `carrier_status(marked)` | 标记 | `carrier_marked` |
 | `enemy_holding(thief, star_core)` | 盗影持核 | `thief_holds_core` |
@@ -55,9 +54,10 @@ legal_state_snapshot([ player_at(entrance),
 
 两个容易搞错的地方：
 
-- 乙的模型里闸门只有 `exit_unsealed` / `exit_sealed` 两态，**没有 locked 与 open 的区分**。
-  玩家用钥匙开锁是 Prolog 侧的动作，对对手的规划只体现为"门没被封住"，所以 `locked` 和 `open`
-  在快照里都是 `exit_unsealed`。
+- 闸门只有 `locked` / `open` 两种状态，两者在快照里都输出 `exit_unsealed`（**恒真**）：
+  守夜人没有封门能力，`exit_unsealed` 已经不参与任何动作的前提或效果。
+  它留在谓词表里只作为世界状态描述。闸门变化仍会递增版本（见 §1.4，保守做法，
+  代价只是玩家开锁那一步多一次重规划），但重规划的结果与之前一致。
 - 阶段、标记不要以复合项出现在快照里（`phase(race)` 是甲的内部写法），快照里必须是 0 元原子
   `phase_race` / `carrier_marked`。
 
@@ -75,9 +75,10 @@ legal_state_snapshot([ player_at(entrance),
 
 ### 1.4 版本递增规则（这条最容易写错）
 
-- 玩家移动、拿/放物品、开锁、用护符、阶段切换、闸门状态变化、标记状态变化 → **递增 `world_version`**
+- 玩家移动、拿/放物品、开锁、阶段切换、闸门状态变化、标记状态变化 → **递增 `world_version`**
 - 对手自己执行完一个动作 → **不递增**，改用 `advance_plan/2` 把缓存计划的第一步丢掉
-- 例外：`locked → open` 在对手模型里没有区别（快照里都是 `exit_unsealed`），不需要递增，否则白白触发一次重规划；只有 `sealed → open`（即玩家用钥匙解除封锁）才递增
+- 例外：用护符 `use(ward_charm)` **不递增** —— 它不改变任何进 PDDL 的事实
+  （护符的效果是「守夜人不再把玩家当目标」，由 Prolog 侧直接短路，计划本身不变）
 - 灯火和回合变化 → **不递增**（它们不进 PDDL）
 
 理由：如果对手自己的动作也递增版本，缓存每回合都会失效，计划缓存就成了摆设。
@@ -112,7 +113,6 @@ legal_state_snapshot([ player_at(entrance),
     (carrier_marked)
     (carrier_unmarked)
     (exit_unsealed)
-    (exit_sealed)
     (captured))
 ```
 
@@ -121,8 +121,11 @@ legal_state_snapshot([ player_at(entrance),
 - 只有一种对象类型 `location`；阶段、闸门、标记这些状态用成对的 0 元谓词表示
   （pyperplan 支持 0 元谓词，已实测）。
 - **前置条件里不能出现 `not`**（pyperplan 硬限制，实测报 `SemanticError: unknown predicate not`）。
-  "某物还没被拿"这类条件用成对谓词表达：`carrier_unmarked` / `carrier_marked`、
-  `exit_unsealed` / `exit_sealed`；效果里再用 `not` 删掉旧的那个。
+  "某物还没被拿"这类条件用成对谓词表达：`carrier_unmarked` / `carrier_marked`，
+  效果里再用 `not` 删掉旧的那个。
+- `exit_unsealed` 保留在谓词表里但**没有任何动作读写它**：闸门开局就是 locked，
+  开锁是玩家侧（Prolog）的事，守夜人没有封门能力，所以 PDDL 侧不存在 `exit_sealed`。
+  保留它是为了让世界状态描述完整（与 `exit/1` 一起说明「门在哪里、门没被封」）。
 - `:requirements` 是 `(:strips :typing)`。
 
 ### 2.2 动作签名
@@ -134,8 +137,11 @@ legal_state_snapshot([ player_at(entrance),
 | `take_core` | `(?loc - location)` | `phase_race`, `thief_at(?loc)`, `core_at(?loc)` | 删 `core_at`，加 `thief_holds_core` |
 | `secure_core` | `(?loc - location)` | `phase_race`, `thief_at(?loc)`, `thief_holds_core`, `vault_room(?loc)` | 删 `thief_holds_core`，加 `core_secured` |
 | `mark_carrier` | `(?loc - location)` | `phase_recover`, `thief_at(?loc)`, `player_at(?loc)`, `player_has_core`, `carrier_unmarked` | 删 `carrier_unmarked`，加 `carrier_marked` |
-| `seal_exit` | `(?loc - location)` | `phase_recover`, `warden_at(?loc)`, `exit(?loc)`, `exit_unsealed` | 删 `exit_unsealed`，加 `exit_sealed` |
-| `capture_carrier` | `(?loc - location)` | `phase_recover`, `warden_at(?loc)`, `player_at(?loc)`, `player_has_core`, `carrier_marked`, `exit_sealed` | 删 `player_has_core`，加 `captured`、`core_recovered` |
+| `capture_carrier` | `(?loc - location)` | `phase_recover`, `warden_at(?loc)`, `player_at(?loc)`, `player_has_core`, `carrier_marked` | 删 `player_has_core`，加 `captured`、`core_recovered` |
+
+共 **6 个动作 17 个谓词**。v3 起删掉了 `seal_exit` 与 `exit_sealed`：封门不是这套玩法里的
+东西，闸门在开局就锁着，只有玩家手里的黄铜钥匙能开，守夜人全程不碰那扇门 ——
+它的职责只有「抓到拿核的人」，而 `capture_carrier` 只要求 `carrier_marked` + 同室。
 
 一个留给乙的设计问题（不影响丙开工）：`mark_carrier` 要求盗影和玩家同房间，而玩家每回合
 都在移动，实际只在玩家停下来开锁/逃跑时才可能触发。要么接受这个限制并在报告里说明，

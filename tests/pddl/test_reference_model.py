@@ -11,15 +11,18 @@ sys.path.insert(0, str(TOOLS))
 
 
 class ReferenceModelContractTests(unittest.TestCase):
-    def test_domain_declares_the_seven_agreed_actions(self):
+    def test_domain_declares_the_six_agreed_actions(self):
         domain = (ROOT / "adversary_domain.pddl").read_text(encoding="utf-8")
         expected = [
             "move_thief", "move_warden", "take_core", "secure_core",
-            "mark_carrier", "seal_exit", "capture_carrier",
+            "mark_carrier", "capture_carrier",
         ]
         self.assertEqual(domain.count("(:action"), len(expected))
         for name in expected:
             self.assertIn(f"(:action {name}", domain)
+        # 反向锁死：封门是 v3 明确删掉的玩法，不许被谁悄悄加回来。
+        self.assertNotIn("seal_exit", domain)
+        self.assertNotIn("exit_sealed", domain)
 
     def test_every_required_scenario_exists(self):
         for filename in [
@@ -92,10 +95,18 @@ class ReferenceModelContractTests(unittest.TestCase):
             [step.command for step in guard_fast.steps],
             [step.command for step in balanced_fast.steps],
         )
-        early_seal = next(index for index, step in enumerate(guard_fast.steps) if step.after.gate == "sealed")
-        gatehouse_entry = next(index for index, step in enumerate(guard_fast.steps) if step.command == "east" and step.after.player == "gatehouse")
-        self.assertLess(early_seal, gatehouse_entry)
-        self.assertFalse(any(step.after.gate == "sealed" for step in balanced_fast.steps))
+        # 「守夜人先占住出口」这条策略主张只能用位置验证：
+        # 封门动作已从 domain 删除，闸门全程只有 locked / open 两种状态，
+        # 且只有玩家的 use_key 能让它变 open。
+        warden_cover = next(
+            index for index, step in enumerate(guard_fast.steps)
+            if step.after.warden == "gatehouse"
+        )
+        gatehouse_entry = next(
+            index for index, step in enumerate(guard_fast.steps)
+            if step.after.player == "gatehouse"
+        )
+        self.assertLess(warden_cover, gatehouse_entry)
         self.assertTrue(any(step.opponent_action == "(capture_carrier gatehouse)" for step in slow_capture.steps))
         self.assertTrue(all(step.opponent_action_count <= 1 for trace in traces.values() for step in trace.steps))
         self.assertTrue(all(
@@ -105,11 +116,15 @@ class ReferenceModelContractTests(unittest.TestCase):
             if step.opponent_action is not None
         ))
         for fast_trace in (guard_fast, balanced_fast):
+            key_index = next(
+                index for index, step in enumerate(fast_trace.steps)
+                if step.command == "use_key"
+            )
+            # 开锁之前闸门一直锁着：守夜人没有封门能力，门不会自己变状态。
+            self.assertTrue(all(step.after.gate == "locked" for step in fast_trace.steps[:key_index]))
+            self.assertTrue(all(step.after.gate == "open" for step in fast_trace.steps[key_index:]))
             self.assertEqual(fast_trace.steps[-1].command, "escape")
             self.assertIsNone(fast_trace.steps[-1].opponent_action)
-            key_step = next(step for step in fast_trace.steps if step.command == "use_key")
-            self.assertEqual(key_step.after.gate, "open")
-            self.assertNotEqual(key_step.opponent_action, "(seal_exit gatehouse)")
 
     def test_timeline_info_and_invalid_commands_do_not_advance_opponents(self):
         from timeline_runner import TimelineRunner

@@ -12,14 +12,14 @@
 # swipl 未在 PATH 时先设置，例如：
 #   export PATH="/d/SWI-Prolog/bin:$PATH"
 
-# 1. 界面与端到端验收（23 项，约 15 秒）
+# 1. 界面与端到端验收（25 项，约 15 秒）
 swipl -g "consult('acceptance_tests/ui_acceptance.pl'), run_acceptance, halt."
 
-# 2. 甲与丙的集成测试（6 套）
+# 2. 集成测试（7 套，含 v2 玩法的 19 条）
 powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 ```
 
-预期：第 1 条输出 `RESULT: 23 passed, 0 failed`；第 2 条输出 `ALL PASS (6 suites)`。
+预期：第 1 条输出 `RESULT: 25 passed, 0 failed`；第 2 条输出 `ALL PASS (7 suites)`。
 
 > 2026-12-01 起不再需要手动设置 `PYTHONHASHSEED`：丙在 `pyperplan_runner.pl` 的
 > `process_create/3` 里加了 `environment(['PYTHONHASHSEED'='0'])`，
@@ -32,23 +32,24 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 | 模块 | 负责人 | 状态 |
 |---|---|---|
 | `world.pl` `game_state.pl` `player_actions.pl` `midnight_archive.pl` | 甲 | 已完成 |
-| `adversary_domain.pddl` `adversary_problem.pddl` `pddl_cases/` | 乙 | 已完成，7 动作 7/7 |
+| `adversary_domain.pddl` `adversary_problem.pddl` `pddl_cases/` | 乙 | 已完成，6 动作 6/6 |
 | `planner_bridge.pl` `adversary_execution.pl` `adversary_state.pl` `config.pl` | 丙 | 已完成 |
 | `content.pl` `ui.pl` | 丁 | 已完成 |
-| `acceptance_tests/` | 丁 | 23 项，全通过 |
-| `transcript.txt` | 丁 | 固定种子真实通关，161 行，可复现 |
+| `acceptance_tests/` | 丁 | 25 项，全通过 |
+| `transcript.txt` | 丁 | 固定种子真实通关，202 行，可复现 |
 | `report.pdf` `docs/assets/` | 丁 | **未完成** |
 | 10 分钟展示 | 全员 | **未准备** |
 
 ---
 
-## 三、界面层验收（23 项，全通过）
+## 三、界面层验收（25 项，全通过）
 
 | 组 | 项数 | 关键断言 |
 |---|---|---|
 | 命令表 | 3 | 17 条命令语法与 5 个分组标题全部出现；消耗/不消耗回合标注正确 |
 | 平面图 | 4 | 7 个房间齐备；`@` 标记玩家；11 行框线显示宽度完全一致（65 列）；与 `path/3` 的 7 条边逐一吻合 |
 | 房间视图 | 2 | 描述、地上物品、出口、对手四项齐备；跟随移动更新 |
+| 重画时机 | 2 | 移动后重画平面图；原地不动的动作不重画（少刷屏） |
 | 状态面板 | 3 | 9 个字段齐备；`race→recover` 正确翻译；灯火条恒为 12 格 |
 | 物品栏 | 2 | 空栏提示；单件重量与总重正确 |
 | 事件翻译 | 3 | 6 类对手事件全部译成叙事文本；未知事件不静默丢弃；玩家事件同样翻译 |
@@ -59,56 +60,61 @@ powershell -ExecutionPolicy Bypass -File tests\run_tests.ps1
 
 ## 四、通关与失败路线
 
-### A. 胜利路线（已实测，`start(42, Commands)`）
+### A. 胜利路线（已实测，`start(42, Commands)`，灯火初始 12）
 
 | # | 命令 | 结果 | 回合/灯火 |
 |---|---|---|---|
-| A1 | `take(brass_key)` | 取得钥匙，重量 1/4 | 1 / 9 |
-| A2 | `go(n)` entrance→atrium | 途中可拾灯油 | 2 / 8 |
-| A3 | `take(lamp_oil)` | 重量 2/4 | 3 / 7 |
-| A4 | `go(e)` atrium→observatory | — | 4 / 6 |
-| A5 | `take(star_core)` | **阶段 race→recover**，重量 4/4 | 5 / 4（含穿堂风） |
-| A6 | `go(s)` observatory→gallery | — | 6 / 3 |
-| A7 | `go(e)` gallery→gatehouse | — | 7 / 2 |
-| A8 | `use(lamp_oil)` | 灯火 2→6 | 8 / 5 |
-| A9 | `unlock` | `gate_state(open)` | 9 / 4 |
-| A10 | `escape` | `game_status(won)` | 10 / 2 |
+| A1 | `take(brass_key)` | 取得钥匙，重量 1/4 | 1 / 11 |
+| A2 | `go(n)` entrance→atrium | 途中可拾灯油 | 2 / 10 |
+| A3 | `take(lamp_oil)` | 重量 2/4 | 3 / 9 |
+| A4 | `go(e)` atrium→observatory | — | 4 / 8 |
+| A5 | `take(star_core)` | **阶段 race→recover**，重量 4/4 | 5 / 7 |
+| A6 | `go(s)` observatory→gallery | 本回合被穿堂风追加一击（7→6→5） | 6 / 5 |
+| A7 | `go(e)` gallery→gatehouse | — | 7 / 4 |
+| A8 | `use(lamp_oil)` | 灯火 4→9，扣回合后 8 | 8 / 8 |
+| A9 | `unlock` | `gate_state(open)` | 9 / 7 |
+| A10 | `escape` | `game_status(won)` | 10 / 6 |
 
-**为什么这条路线带灯油**：最短路线是 8 回合，初始灯火 10，容错仅 2 点，
-而 8 回合内触发 2 次以上穿堂风（20%/回合）的概率接近 50%。
-走 `entrance→atrium→observatory` 与走 `entrance→gallery→observatory`
-都是 2 步，顺路取灯油不增加路程，却把容错从 2 点提到 5 点。
+**为什么这条路线带灯油**：最短路线是 8 回合，初始灯火 12，容错 4 点，
+加上一瓶灯油（+4~6）把容错抬到 8 点上下。走 `entrance→atrium→observatory` 与
+走 `entrance→gallery→observatory` 都是 2 步，顺路取灯油不增加路程，
+所以没有理由不带。
 
-### B. 失败路线（2026-11-30 实测，`PYTHONHASHSEED=0`）
+### B. 失败路线（实测，种子 3）
 
 | # | 类型 | 触发方式 | 实测结论 |
 |---|---|---|---|
 | B1 | `lantern_empty` | 在入口与长廊之间来回 12 次 | **稳定通过**：`loss_reason(lantern_empty)`，界面显示「灯火熄灭，档案馆留下了你」 |
-| B2 | `captured` | 取核后停在原地，等盗影标记 + 守夜人封锁闸门后抓捕 | **可触发，但取决于种子**。7 个种子里只有 3 和 7 走完完整链路，其余 5 个都在守夜人赶到前灯火归零 |
-| B3 | `core_secured` | 全程不动，让盗影抢先取核送回库房 | **当前参数下不可达**（见下方推导） |
+| B2 | `captured` | 取核后停在原地，等盗影贴上 + 守夜人同室抓捕 | **稳定通过**（种子 3 第 7 回合）：`loss_reason(captured)`，「守夜人抓住了你」 |
+| B3 | `core_secured` | 喝一瓶灯油续命，全程不动，让盗影取核送回库房 | **可达**（种子 3 第 12 回合）：`loss_reason(core_secured)`，「星核被盗影送回了库房」 |
 
-**B2 可用的演示命令**（种子 3 或 7 均成功，实测种子 3）：
+> B3 原先记为「不可达」，这个结论在 v3 已经**被推翻**：不喝灯油时灯火与盗影入库正好
+> 卡在同一回合（第 12 回合灯火归零，判灯火优先），喝一瓶就翻过来了。所以它是一条
+> 真实存在的失败分支，报告里应当作为「第三条失败路线」展示，而不是当作不可达。
+
+**B2 可用的演示命令**（种子 3 实测，第 7 回合被抓）：
 
 ```prolog
-start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
-          wait, wait, wait, use(lamp_oil), wait, wait, wait, wait, wait, wait]).
+start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core), wait, wait]).
 ```
 
-链路实测顺序：盗影 `mark_carrier`（回合 8）→ 守夜人 `seal_exit`（回合 9）→ 守夜人移动到玩家所在房间（回合 10–11）→ `capture_carrier`（回合 12）。
+链路实测顺序：盗影 `move_thief` 三步入天文室（回合 1–3）→ 守夜人 `move_warden` 从档案室跟到天文室（回合 4–5）→ 盗影 `mark_carrier`（回合 6，与玩家同室）→ 守夜人 `capture_carrier`（回合 7，已在同室）。**全程没有封门**：闸门一直是 `locked`，抓人只看「已标记 + 同室」。
 
-**B3 为何不可达**
+**B3 可用的演示命令**（种子 3 实测，第 12 回合入库）：
+
+```prolog
+start(3, [go(n), take(lamp_oil), use(lamp_oil), wait, wait, wait, wait, wait,
+          wait, wait, wait, wait, wait, wait]).
+```
+
+**B3 的回合账**
 
 | 项 | 数值 |
 |---|---|
 | 盗影完成 `take_core` 后返回库房并 `secure_core` 所需动作数 | 8（3 步去 + 1 取 + 3 步回 + 1 入库） |
-| 两个对手交替行动，实际所需回合 | ≈ 12 |
-| 玩家必须先花 2 回合取钥匙与灯油 | +2 |
-| 合计最少回合 | 14 |
-| 灯火总供给 | 10（初始）+ 4（灯油）= 14 |
-| 14 回合后的灯火 | 0 → 立即判 `lantern_empty` |
-
-即使一次穿堂风都不触发，灯火也会在第 14 回合恰好归零，而 `player_actions.pl` 在
-`spend_turn` 之后先判灯火再判其它，所以 `core_secured` 永远没有机会先成立。
+| v2 双对手各自行动，实际落在第几回合 | 约 10–12（最后一次是「到库房后停一回合再入库」） |
+| 不喝灯油 | 12 回合后灯火恰好归零 → 先判 `lantern_empty`，入库来不及 |
+| 喝一瓶灯油（+4~6，净 +3~5） | 灯火撑到第 13 回合以后 → `core_secured` 先成立 |
 
 ### C. 随机性与可复现
 
@@ -131,13 +137,13 @@ start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
 | 复杂物品栏（列表） | 同上 | 容量 4 上限、星核不可丢弃、总重求和 | 通过 |
 | 随机性 | 同上 | 穿堂风 20%，固定种子可复现 | 通过 |
 | 算术 | 同上 | 灯火增减/上限、重量求和、回合计数 | 通过 |
-| 界面表示 | 同上 | 第三节 23 项 | 通过 |
-| PDDL 动作数量与使用 | 20 | `t_domain` 7/7 签名一致；`pddl_cases/` 3 套计划实测 | 通过 |
+| 界面表示 | 同上 | 第三节 25 项 | 通过 |
+| PDDL 动作数量与使用 | 20 | `t_domain` 6/6 签名一致；`pddl_cases/` 3 套计划实测 | 通过 |
 | 动作合法性校验 | 同上 | `t_execution` 非法动作被拒且不部分生效 | 通过 |
 | 无解处理与回退 | 同上 | `fallback(no_solution)`、`planner_error(no_planner)` 均走确定性回退 | 通过 |
 | 目标变化 | 20 | A5 之后 `current_goal/1` 由 `[core_secured, warden_at(gatehouse)]` 变为 `[captured, core_recovered]` | 通过 |
 | 多对手 | 同上 | 盗影与守夜人动作集合不同，同局各自行动 | 通过 |
-| 协作 | 同上 | `t_game`：`capture_carrier` 需 mark + seal 同时成立 | 通过 |
+| 协作 | 同上 | `t_game`：`capture_carrier` 需 mark + 同室（两个对手各出一手，缺一不可） | 通过 |
 | Transcript | 5 | 161 行真实运行，含 10 条命令回显，可复现 | 通过 |
 | Report | 10 | ≤3000 词、两端对齐、无摘要、有章节标题、至少 1 图 1 表、ACM 引用、附词数 | **未完成** |
 | Oral | 15 | 10 分钟，胜利与失败各一次演示 | **未准备** |
@@ -148,7 +154,7 @@ start(3, [take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
 
 | 环境 | 版本 | 日期 | 结果 | 记录人 |
 |---|---|---|---|---|
-| Windows 10.0.26200 | SWI-Prolog 11.0.1 / Python 3.11.5 / Pyperplan 2.1 | 2026-11-30 | 23 项 + 6 套全通过 | 丁 |
+| Windows 10.0.26200 | SWI-Prolog 11.0.1 / Python 3.11.5 / Pyperplan 2.1 | 2026-12-06 | 25 项 + 7 套 + PDDL 8 条全通过 | 丁 |
 | 非 Windows（macOS / Linux / 教学机） | 待定 | — | 未测 | — |
 
 **本机注意事项**

@@ -130,15 +130,17 @@ def _assert_runtime_revalidation(root: Path) -> None:
     if capture.applicable(charm_used):
         raise AssertionError("capture remained legal after ward_charm cleared the mark")
 
-    key_used = set(state_before_capture)
-    key_used.discard("(exit_sealed)")
-    key_used.add("(exit_unsealed)")
-    if capture.applicable(key_used):
-        raise AssertionError("capture remained legal after brass_key reopened the exit")
+    # 闸门与收网无关：封门动作已从 domain 删除，capture_carrier 的前提只读
+    # carrier_marked + 同室，玩家用铜钥匙开不开门都不影响抓捕。这条断言是
+    # 反向锁死的 —— 谁把封门加回来，这里就会先红。
+    unsealed = set(state_before_capture)
+    unsealed.discard("(exit_sealed)")
+    unsealed.add("(exit_unsealed)")
+    if not capture.applicable(unsealed):
+        raise AssertionError("capture legality must not depend on the exit gate")
 
     for changed_state, required_action in (
         (charm_used, "mark_carrier"),
-        (key_used, "seal_exit"),
     ):
         refreshed_task = Task(
             cooperation_task.name,
@@ -174,7 +176,7 @@ def verify_all_cases(root: Path) -> dict[str, CaseReport]:
 
     required_actions = {
         "move_thief", "move_warden", "take_core", "secure_core",
-        "mark_carrier", "seal_exit", "capture_carrier",
+        "mark_carrier", "capture_carrier",
     }
     if not required_actions <= all_actions:
         raise AssertionError(f"missing action coverage: {required_actions - all_actions}")
@@ -183,7 +185,7 @@ def verify_all_cases(root: Path) -> dict[str, CaseReport]:
     cooperation_actions = reports["cooperation_problem.pddl"].action_names
     if not {"move_thief", "move_warden"} <= set(default_actions):
         raise AssertionError("default case did not use both adversaries")
-    if not {"mark_carrier", "seal_exit", "capture_carrier"} <= set(cooperation_actions):
+    if not {"mark_carrier", "capture_carrier"} <= set(cooperation_actions):
         raise AssertionError("cooperation case lacks its dependency chain")
 
     _assert_runtime_revalidation(root)

@@ -10,7 +10,8 @@ JC4002 Knowledge Representation 四人小组项目。项目目标是使用 SWI-P
 
 - `start.` 可从头玩到通关，`start(42, Commands)` 用于生成可复现的运行记录；
 - `transcript.txt` 是固定种子下的真实通关记录（10 回合，盗影与守夜人全程按 PDDL 计划行动）；
-- `acceptance_tests/` 的 23 项界面与端到端验收、`tests/` 的六套集成测试均通过。
+- `acceptance_tests/` 的 25 项界面与端到端验收、`tests/` 的七套集成测试（含 v2 玩法 19 条）、
+  `tests/pddl/` 的 8 条 PDDL 参考模型用例均通过。
 
 仍需完成：`report.pdf`、10 分钟展示材料、非 Windows 环境测试与最终 ZIP 打包。
 
@@ -151,12 +152,14 @@ swipl
 
 ## 已冻结的首版游戏约定
 
-- 玩家从 `entrance` 出发，取得 `observatory` 中的 `star_core`，再从 `gatehouse` 撤离。
-- 盗影从 `vault` 出发，默认目标是抢先取得星核并送回库房。
-- 守夜人从 `archive` 出发，默认目标是前往 `gatehouse` 驻守。
+- 每局按种子从七套布局模板里随机选一套（规则排 / 阶梯 / L 形 / 回字 / 塔形 / 十字 / 之字），再把七个房间名随机映射到坐标点上。
+- `entrance` 固定在地图左上角的边缘位置，玩家固定从 `entrance` 出发；星核固定生成在 `observatory`。
+- 盗影、守夜人以及钥匙、灯油、护符的起点每局随机，互不重叠。
+- 玩家取得 `observatory` 中的 `star_core`，再从 `gatehouse` 撤离。
+- 盗影的目标是抢先取得星核并送回库房；守夜人的目标是前往 `gatehouse` 驻守。
 - 玩家取得星核后，阶段由 `race` 改为 `recover`，对手目标改为封锁出口、标记携带者并协作抓捕。
 - 玩家可使用 `ward_charm` 清除标记，使用 `brass_key` 打开或解除闸门封锁。
-- 初始灯火为 10、上限为 12，物品栏容量为 4；`lamp_oil` 恢复 4 点灯火。
+- 初始灯火为 12、上限为 12，物品栏容量为 4；`lamp_oil` 恢复 4 点灯火。
 - 每个有效消耗回合有 20% 概率出现穿堂风，额外消耗 1 点灯火。
 - 上述平衡数值只能通过全组联调共同修改。
 

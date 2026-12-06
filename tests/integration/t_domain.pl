@@ -28,7 +28,6 @@ expected_signature(move_warden/2).
 expected_signature(take_core/1).
 expected_signature(secure_core/1).
 expected_signature(mark_carrier/1).
-expected_signature(seal_exit/1).
 expected_signature(capture_carrier/1).
 
 main :-

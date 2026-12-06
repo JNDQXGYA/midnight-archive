@@ -44,7 +44,7 @@ class GameState:
     warden: str = "archive"
     core: str = "ground"  # ground, player, thief, secured, recovered
     phase: str = "race"
-    gate: str = "locked"  # locked, open, sealed
+    gate: str = "locked"  # locked, open（守夜人没有封门能力）
     marked: bool = False
     lamp: int = INITIAL_LAMP
     turn: int = 0
@@ -132,7 +132,8 @@ class PddlAdapter:
                 f"(player_at {state.player})",
                 f"(phase_{state.phase})",
                 "(carrier_marked)" if state.marked else "(carrier_unmarked)",
-                "(exit_sealed)" if state.gate == "sealed" else "(exit_unsealed)",
+                # 闸门在 PDDL 侧恒为未封锁：对手动作里没有封门，开门是玩家侧的事。
+                "(exit_unsealed)",
             ]
         )
         core_facts = {
@@ -218,7 +219,6 @@ class PddlAdapter:
             core = "secured"
         else:
             core = "recovered"
-        gate = "sealed" if "(exit_sealed)" in fact_set else prior.gate
         return replace(
             prior,
             player=self._location(fact_set, "player_at"),
@@ -226,7 +226,6 @@ class PddlAdapter:
             warden=self._location(fact_set, "warden_at"),
             core=core,
             marked="(carrier_marked)" in fact_set,
-            gate=gate,
             captured="(captured)" in fact_set,
             inventory=prior.inventory if core == "player" else prior.inventory - {"star_core"},
         )
@@ -244,7 +243,6 @@ class TimelineRunner:
         self.steps: list[TimelineStep] = []
         self.pickup_snapshot: GameState | None = None
         self._balanced_slot = 0
-        self._defer_seal_once = False
 
     def perform(self, command: str) -> TimelineStep:
         before = self.state
@@ -273,7 +271,6 @@ class TimelineRunner:
             after = replace(after, terminal="lost_captured")
         elif after.core == "secured":
             after = replace(after, terminal="lost_secured")
-        self._defer_seal_once = False
         step = TimelineStep(
             command, valid, consumes, before, after_player, after, choice.action,
             choice.reason, choice.other_reason, pickup, pddl_validated,
@@ -314,9 +311,8 @@ class TimelineRunner:
         if command == "use_key":
             if "brass_key" not in state.inventory or state.player != "gatehouse":
                 return state, False, False
-            if state.gate not in {"locked", "sealed"}:
+            if state.gate != "locked":
                 return state, False, False
-            self._defer_seal_once = state.gate == "sealed"
             return self._spend_turn(replace(state, gate="open")), True, True
         if command == "escape":
             if state.player == "gatehouse" and state.core == "player" and state.gate == "open" and state.lamp > 0:
@@ -386,38 +382,37 @@ class TimelineRunner:
         return "vault" if state.core == "thief" else "observatory"
 
     def _choose_recover_action(self, state: GameState, legal: dict[str, object]) -> Choice:
+        # 收网只需要「已标记 + 同室」，闸门不参与：守夜人没有封门动作，
+        # 所以这里不存在 seal_exit 这一档，也没有开锁后的「延后一格再封」。
         capture = f"(capture_carrier {state.player})"
         mark = f"(mark_carrier {state.player})"
-        seal = f"(seal_exit gatehouse)"
         if capture in legal:
             return Choice(capture, "Capture has highest priority because every PDDL precondition now holds.", "The thief waits because the warden completes the shared objective.")
         if mark in legal:
             return Choice(mark, "Marking is immediate because the carrier is co-located and the window can close next turn.", "The warden waits while the thief establishes the capture prerequisite.")
-        if seal in legal and not self._defer_seal_once:
-            return Choice(seal, "Sealing is immediately legal at the exit and is required before capture.", "The thief waits while the warden denies escape.")
 
         predicted = self._predict_next_room(state.player)
-        if state.marked and state.gate == "sealed":
+        if state.marked:
             if state.warden == predicted:
                 return Choice(None, f"The warden waits at predicted intercept {predicted}; capture needs the carrier to arrive.", "The thief holds position while the guard covers the intercept.")
             action = self._move_toward("warden", state.warden, predicted, legal)
             if action is not None:
-                return Choice(action, f"After sealing, the warden moves toward predicted intercept {predicted} for capture.", "The thief waits while the warden closes on the marked carrier.")
+                return Choice(action, f"The carrier is marked, so the warden moves toward predicted intercept {predicted} for capture.", "The thief waits while the warden closes on the marked carrier.")
         if state.warden != "gatehouse":
             action = self._move_toward("warden", state.warden, "gatehouse", legal)
             warden_distance = self._distance(state.warden, "gatehouse")
             player_distance = self._distance(state.player, "gatehouse")
             return Choice(
                 action,
-                f"The warden moves toward the exit. Current deadline comparison is {warden_distance + 1} warden responses including seal versus {player_distance} player edges.",
+                f"The warden moves toward the exit to meet the carrier. Current deadline comparison is {warden_distance} warden responses versus {player_distance} player edges.",
                 f"The thief waits while the warden races the current exit deadline.",
             )
         action = self._move_toward("thief", state.thief, predicted, legal)
-        if self._defer_seal_once:
-            reason = f"The key reopened the exit, so this proposed policy defers resealing for one response and moves the thief toward predicted room {predicted}."
-        else:
-            reason = f"The warden guards the exit; the thief advances toward graph-predicted room {predicted}."
-        return Choice(action, reason, "The warden remains at the gatehouse as guard.")
+        return Choice(
+            action,
+            f"The warden guards the exit; the thief advances toward graph-predicted room {predicted}.",
+            "The warden remains at the gatehouse as guard.",
+        )
 
     def _move_toward(self, actor: str, origin: str, target: str, legal: dict[str, object]) -> str | None:
         next_room = self._next_hop(origin, target)

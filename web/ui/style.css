@@ -1,0 +1,528 @@
+/*  style.css -- 星烛档案馆 Web 界面样式。负责人：丁。
+ *
+ *  深色是刻意的：档案馆在午夜，浅色会让整页像后台管理面板。
+ *  只用系统字体，不引外部资源，离线也能正常显示。
+ */
+
+:root {
+  --bg:        #0e1014;
+  --panel:     #171a21;
+  --panel-2:   #1d2129;
+  --line:      #2c313b;
+  --text:      #e6e4df;
+  --muted:     #8b8f98;
+  --gold:      #d4a24c;
+  --player:    #5ec269;
+  --thief:     #e05252;
+  --warden:    #e0913c;
+  --core:      #f2c94c;
+  --key:       #7fb2e5;
+  --dead:      #7a808c;
+  --danger:    #e05252;
+  --radius:    10px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;          /* 整页不滚动，只有日志区内部滚动 */
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;             /* 固定视口高度，否则日志会无限撑高 */
+  min-height: 0;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px 24px 18px;
+  gap: 16px;
+}
+
+/* ---------- 头部 ---------- */
+
+/* 标题与右上角按钮同一行：按钮用 margin-left:auto 贴到最右 */
+header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+header .head-text { flex: 1 1 auto; min-width: 0; }
+
+header h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+
+header .sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rules-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  border-color: var(--gold);
+  color: var(--gold);
+  padding: 7px 16px;
+}
+
+/* 页头右侧按钮组：回退 / 再来一局 / 查看规则 */
+.head-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* 次要按钮：平时低调，不适合抢「查看规则」的注意力 */
+.ghost-btn {
+  padding: 7px 14px;
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.ghost-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: #4a5262;
+}
+
+/* ---------- 规则弹层 ---------- */
+
+.rules-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 9, 12, .82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 30;
+}
+
+/* hidden 属性会被上面的 display:flex 覆盖，这里显式收回 */
+.rules-modal[hidden] { display: none; }
+
+.rules-sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  width: min(880px, 100%);
+  max-height: min(86vh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rules-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rules-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  color: var(--gold);
+}
+
+.rules-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rules-close {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.rules-close:hover { color: var(--gold); }
+
+.rules-body {
+  padding: 6px 24px 22px;
+  overflow-y: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: #3a404c transparent;
+}
+
+.rules-body::-webkit-scrollbar { width: 9px; }
+.rules-body::-webkit-scrollbar-track { background: transparent; }
+.rules-body::-webkit-scrollbar-thumb {
+  background: #333a46;
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.rules-loading { color: var(--muted); font-size: 13px; padding: 12px 0; }
+
+.rules-section { padding: 16px 0 4px; border-top: 1px solid var(--line); }
+.rules-section:first-child { border-top: none; }
+
+.rules-section h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .05em;
+}
+
+/* 每个角色一个色点，和地图上的圆点同色，方便对上号 */
+.rules-section h3::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--muted);
+}
+
+.rules-section.sec-player h3::before { background: var(--player); }
+.rules-section.sec-thief  h3::before { background: var(--thief); }
+.rules-section.sec-warden h3::before { background: var(--warden); }
+.rules-section.sec-items  h3::before { background: var(--core); }
+
+.rules-section .tagline {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rules-section ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+}
+
+.rules-section li {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.rules-section li::marker { color: #4a5262; }
+
+/* 带小标题的条目：标题单独一行，正文跟在后面 */
+.rules-section li b {
+  display: inline-block;
+  min-width: 78px;
+  margin-right: 8px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------- 主区 ---------- */
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: block;
+  user-select: none;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 4px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+/* ---------- 侧栏 ---------- */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;             /* 允许子项收缩，日志才能内部滚动 */
+  overflow: hidden;
+}
+
+.status, .log {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+/* 状态面板高度随内容，日志吃掉剩余空间并内部滚动 */
+.status { flex: 0 0 auto; }
+
+.log {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel-title {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+/* 灯火条 */
+.lantern {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.lantern .bar {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+}
+
+.lantern .cell {
+  height: 9px;
+  flex: 1;
+  border-radius: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.lantern .cell.on { background: var(--gold); border-color: var(--gold); }
+.lantern .cell.low { background: var(--danger); border-color: var(--danger); }
+
+.lantern .num {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--muted);
+  min-width: 46px;
+  text-align: right;
+}
+
+/* 字段表 */
+.fields { display: grid; gap: 6px; }
+
+.field {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.field .k { color: var(--muted); }
+.field .v { color: var(--text); }
+.field .v.warn { color: var(--danger); }
+.field .v.good { color: var(--player); }
+
+/* 日志 */
+.log-body {
+  flex: 1 1 auto;
+  min-height: 0;             /* 关键：没有它，flex 子项不会收缩，滚动条不出现 */
+  overflow-y: auto;
+  padding-right: 6px;
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  color: #c9ccd2;
+  scrollbar-width: thin;                 /* Firefox */
+  scrollbar-color: #3a404c transparent;
+}
+
+/* WebKit 滚动条：深色主题下默认的白色太扎眼 */
+.log-body::-webkit-scrollbar { width: 9px; }
+.log-body::-webkit-scrollbar-track { background: transparent; }
+.log-body::-webkit-scrollbar-thumb {
+  background: #333a46;
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.log-body::-webkit-scrollbar-thumb:hover { background: #4a5262; background-clip: content-box; }
+
+.log-body .entry { padding: 2px 0; }
+.log-body .entry.cmd { color: var(--gold); }
+.log-body .entry.bad { color: var(--danger); }
+/* 系统提示（新开一局、已回退）：比正文暗一档，不抢戏 */
+.log-body .entry.meta { color: #6f737d; font-size: 12px; }
+
+/* 穿堂风预告：红色，比普通日志更醒目 —— 它是玩家要做决策的信号 */
+.log-body .entry.draft {
+  color: var(--danger);
+  font-weight: 600;
+  padding: 4px 0;
+}
+.log-body .entry.draft-over { color: var(--muted); }
+
+/* 需要立刻知道的事件：被缠住、盗影被震住。
+ * 用暖橙 + 左侧竖条，和红色（危险 / 穿堂风）区分开，
+ * 但同样一眼能从灰色正文里跳出来。 */
+/* 需要立刻知道的事件：盗影缠住你、盗影变得虚弱。
+ * 只靠橙色 + 加粗把它从灰色正文里拉出来，不加边框和底色 ——
+ * 日志本身已经很密，多一层装饰反而更乱。 */
+.log-body .entry.alert {
+  color: #f0a04b;
+  font-weight: 600;
+}
+
+/* ---------- 底部命令区 ---------- */
+
+footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 13px;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+
+button:hover { border-color: var(--gold); background: #232833; }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+
+button.dir { min-width: 46px; font-weight: 600; }
+button.pick { border-color: #3b4250; }
+button.pick::before { content: "＋ "; color: var(--gold); }
+
+#cmd-form {
+  display: flex;
+  gap: 10px;
+}
+
+#cmd {
+  flex: 1;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 11px 14px;
+  outline: none;
+}
+
+#cmd:focus { border-color: var(--gold); }
+#cmd::placeholder { color: var(--muted); }
+
+#cmd-form button {
+  padding: 0 22px;
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+/* ---------- 结局遮罩 ---------- */
+
+.ending {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 9, 12, .82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+}
+
+.ending .card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 32px 40px;
+  text-align: center;
+  max-width: 420px;
+}
+
+.ending h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  letter-spacing: .08em;
+}
+
+.ending.win  h2 { color: var(--player); }
+.ending.lose h2 { color: var(--danger); }
+
+.ending p { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+
+/* ---------- 窄屏 ---------- */
+
+@media (max-width: 900px) {
+  /* 窄屏堆叠后内容会超过一屏，放开整页滚动 */
+  html, body { overflow: auto; }
+  .app { height: auto; min-height: 100vh; }
+
+  main { grid-template-columns: 1fr; }
+  .side { flex-direction: column; overflow: visible; }
+  .status { flex: 0 0 auto; }
+  .log { max-height: 60vh; }
+  #map { max-height: 50vh; }
+}
