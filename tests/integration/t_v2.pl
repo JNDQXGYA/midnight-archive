@@ -227,12 +227,23 @@ test(v2_warden_chases_the_core_not_its_old_room) :-
     player_actions:perform(wait, [draft(false)], completed(_, _)),
     game_state:adversary_at(thief, Now),
     assertion(Now \== entrance),
-    npc_v2:warden_goal([warden_at(Now)]),
+    % 新版：盗影持核时守夜人的目标是 kill_thief（同室即收），
+    % 但它仍要**先走到盗影此刻所在的房间**才可能同室 —— 所以计划里
+    % 的第一步必然是朝 Now 的方向移动，这一点用最短路步数验证。
+    npc_v2:warden_goal(GoalNow),
+    (   GoalNow == [kill_thief(Now)]
+    ->  true
+    ;   GoalNow == [warden_at(Now)]
+    ),
     % 再走一回合，目标继续跟着盗影移动（不会停在上一间）
     (   game_state:game_status(running)
     ->  player_actions:perform(wait, [draft(false)], completed(_, _)),
         game_state:adversary_at(thief, Now2),
-        npc_v2:warden_goal([warden_at(Now2)])
+        npc_v2:warden_goal(GoalNow2),
+        (   GoalNow2 == [kill_thief(Now2)]
+        ->  true
+        ;   GoalNow2 == [warden_at(Now2)]
+        )
     ;   true
     ),
     !.
@@ -319,6 +330,39 @@ test(v2_charm_keeps_warden_from_catching_player_in_its_room) :-
     player_actions:perform(use(ward_charm), [draft(false)], completed(_, _)),
     game_state:game_status(running),
     \+ game_state:captured,
+    !.
+
+% ---------------------------------------------------------------------------
+% 被缠住的那一回合：连道具也用不了
+% ---------------------------------------------------------------------------
+
+%  这一条是回归锁。被缠住的实现是「整条命令被吞掉」（tangled_round_/3），
+%  所以移动、拾取、使用道具、开锁、撤离全都不生效，而**回合照常过去**。
+%  曾经只写了「没能挪动」的文案，容易被理解成「还能吃药」—— 实测时很容易
+%  误判，所以这里既锁行为也锁文案。
+test(v2_tangled_round_swallows_item_use_too) :-
+    reset_game(v2),
+    npc_v2:enable,
+    % 直接把「下一回合被缠住」装进去，绕开规划器，只测这一条规则
+    npc_v2:retractall(player_stun_turns_(_)),
+    npc_v2:assertz(player_stun_turns_(1)),
+    game_state:retractall(inventory(_)),
+    game_state:assertz(inventory([lamp_oil])),
+    game_state:set_lantern_energy(5),
+    game_state:set_adversary_location(warden, vault),
+    game_state:set_player_location(observatory),
+    game_state:set_adversary_location(thief, gallery),
+    player_actions:perform(use(lamp_oil), [draft(false)], Outcome),
+    Outcome = completed(PlayerEvents, _),
+    % 命令被记成 tangled，而不是 used_oil
+    assertion(memberchk(tangled(use(lamp_oil)), PlayerEvents)),
+    assertion(\+ memberchk(used_oil(_, _), PlayerEvents)),
+    % 道具没被消耗、灯火没回复（只有回合本身的 1 点自然消耗）
+    assertion(game_state:inventory([lamp_oil])),
+    assertion(game_state:lantern_energy(4)),
+    % 文案必须说明道具也用不上，否则玩家会误以为能吃
+    content:player_event_text(tangled(use(lamp_oil)), Text),
+    assertion(sub_atom(Text, _, _, _, '道具也没能用上')),
     !.
 
 % ---------------------------------------------------------------------------
@@ -461,11 +505,17 @@ wait_until_(N, Goal) :-
 %% stage_thief_with_core_at(+Room) is det.
 %  把局面直接摆成「盗影已夺核并站在 Room」，用来单独验证入库等待与眩晕，
 %  不依赖某一局里盗影刚好跑到哪一步。
+%  直接摆好局面后必须递增版本并清缓存：真实游戏里每一次位置/归属变化都走
+%  bump_world_version/0，缓存的旧计划因此自然失效。辅助函数绕过那些入口，
+%  就得自己补这一步，否则第一个回合会拿着「按旧位置算出来的计划」去执行，
+%  日志里冒出 invalid_action 与 fallback(inconsistent_plan)。
 stage_thief_with_core_at(Room) :-
     retractall(game_state:at(star_core, _)),
     retractall(game_state:enemy_holding(thief, star_core)),
     assertz(game_state:enemy_holding(thief, star_core)),
-    game_state:set_adversary_location(thief, Room).
+    game_state:set_adversary_location(thief, Room),
+    game_state:bump_world_version,
+    planner_bridge:plan_cache_clear.
 
 %% give_item_(+Item) is det.
 %  直接把物品塞进玩家背包（星核会顺带切到 recover 阶段）。

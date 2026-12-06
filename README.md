@@ -8,8 +8,9 @@ JC4002 Knowledge Representation 四人小组项目。项目目标是使用 SWI-P
 
 四条线已完成并联调：Prolog 游戏核心与动态知识库、PDDL 领域与三套规划测试、Pyperplan 运行时集成与容错、文字界面与验收测试。
 
-- `start.` 可从头玩到通关，`start(42, Commands)` 用于生成可复现的运行记录；
-- `transcript.txt` 是固定种子下的真实通关记录（10 回合，盗影与守夜人全程按 PDDL 计划行动）；
+- `start.` 可从头玩到通关，`start(Seed, Commands)` 用于生成可复现的运行记录；
+- `transcript.txt` 是九房间图下的真实通关记录（9 回合，盗影与守夜人全程按 PDDL 计划行动，
+  剩余灯火 3）；报告描述的就是这套规则；
 - `acceptance_tests/` 的 25 项界面与端到端验收、`tests/` 的七套集成测试（含 v2 玩法 19 条）、
   `tests/pddl/` 的 8 条 PDDL 参考模型用例均通过。
 
@@ -143,9 +144,23 @@ swipl
 也可用命令列表运行非交互路线（穿堂风仍按正常规则随机发生）：
 
 ```prolog
-?- start([take(brass_key), go(n), go(e), take(star_core),
-           go(s), go(e), unlock, escape]).
+?- start(2, [take(brass_key), go(e), go(e), take(star_core),
+             go(s), go(s), unlock, escape, escape]).
 ```
+
+`transcript.txt` 就是这条命令的输出：九回合通关，剩余灯火 3。
+
+**四个入口走的是同一套玩法**（九房间图 `t_v2` + 两个对手各自执行）：
+
+| 入口 | 用途 |
+|---|---|
+| `start.` / `start(Seed).` | 交互玩，打印命令表；种子决定穿堂风与对手起点抖动 |
+| `start(Commands).` / `start(Seed, Commands).` | 非交互，录通关记录与回归 |
+| `start_on(Template).` / `start_on(Template, Seed, Commands).` | 指定九房间模板（`t_v2` / `t_v2b` / `t_v2e` / `t_v2f` / `t_v2g` / `t_v2h`），演示「一图一条线」时用 |
+| `start_web.` | 浏览器界面，九房间随机图（每局不同，作为扩展展示） |
+
+`start_v2r.` 是九房间随机图的终端入口；`reset_game(fixed)` / `reset_game(random)`
+保留给七房间旧玩法的回归测试，**不是评分入口**。
 
 确定性胜负回归使用 `tests/integration/t_playthrough.pl`；该测试仅关闭随机穿堂风，
 规划器、对手执行和真实知识库写回均使用正式实现。

@@ -8,10 +8,10 @@
 
 | 文件 | 起始快照 | 目标 |
 | --- | --- | --- |
-| `../adversary_problem.pddl` | 开局，盗影在库房、守夜人在档案室、玩家在入口、星核在天文室 | `core_secured` 且守夜人在闸门 |
+| `../adversary_problem.pddl` | 开局，盗影在库房、守夜人在档案室、玩家在入口、星核在天文室 | `core_secured` |
 | `default_race_problem.pddl` | 默认问题的回归副本 | 同默认问题 |
-| `recover_goal_problem.pddl` | 玩家和盗影同在天文室，玩家已持星核，守夜人在闸门 | `captured` 和 `core_recovered` |
-| `cooperation_problem.pddl` | 盗影在库房、守夜人在档案室、玩家在天文室并已持星核 | 完整的标记、抓捕协作 |
+| `recover_goal_problem.pddl` | 玩家和盗影同在天文室，玩家已持星核，守夜人在闸门 | `captured` |
+| `cooperation_problem.pddl` | 盗影在长廊、守夜人在库房、玩家在天文室并已持星核 | `thief_weary` 与 `captured`（缠人 + 击杀） |
 
 这三个 `.pddl` 文件是彼此独立的静态规划基线，并不表示同一局游戏的连续时刻。连续三角色演示由 `tools/timeline_runner.py` 生成。
 
@@ -23,12 +23,18 @@
 | `move_warden(From, To)` | 守夜人在 From 且有地图连接 | 守夜人到 To | 三个场景 |
 | `take_core(Loc)` | `race`，盗影与星核同处 | 盗影持有星核 | 默认 |
 | `secure_core(Loc)` | `race`，盗影持有星核且 Loc 是库房 | `core_secured` | 默认 |
-| `mark_carrier(Loc)` | `recover`，盗影与携带者同处且未标记 | `carrier_marked` | 变化、协作 |
-| `capture_carrier(Loc)` | `recover`，守夜人与携带者同处且已标记 | `captured` 和 `core_recovered` | 变化、协作 |
+| `grapple_player(Loc)` | `recover`，盗影与持核玩家同处且本局还没缠过 | 玩家下一回合定身；盗影虚弱两回合 |
+| `guard_gate(Loc)` | `core_on_floor`，守夜人在闸门 | 原地驻守（无状态变化） |
+| `guard_core` | 盗影已出局，星核在地上 | 就地驻守三回合（无状态变化） |
+| `kill_carrier(Loc)` | `recover`，守夜人与持核玩家同处 | `captured` 和 `core_recovered` |
+| `kill_thief(Loc)` | 守夜人与持核盗影同处 | 盗影出局，星核掉在原地 |
 
-**六个动作，没有 `seal_exit`。** 闸门开局就是 `locked`，开锁是玩家侧（Prolog）的动作，
-守夜人全程不碰那扇门 —— 它的职责只有「抓到拿核的人」。因此 `capture_carrier` 的前提
-只到 `carrier_marked` + 同室为止，与闸门状态无关。
+**九个动作，没有 `seal_exit`。** 闸门开局就是 `locked`，开锁是玩家侧（Prolog）的动作，
+守夜人全程不碰那扇门 —— 它的职责只有「抓到拿核的人」。因此 `kill_carrier` 的前提
+只到「同室 + 他拿着核」为止，与闸门状态无关。
+
+旧版的 `mark_carrier` / `capture_carrier`（盗影先标记、守夜人再抓捕）已删除：
+规则原文是「守夜人不区分身份，抓到拿核的人就结束」，不需要任何人给它授权。
 
 星核状态 `core_at`、`thief_holds_core`、`player_has_core`、`core_secured`、`core_recovered` 互斥。每次所有权转移都删除前一事实并加入后一事实。
 
@@ -74,6 +80,21 @@ python pddl_cases/tools/timeline_runner.py
 | `guard_first_fast` | 守夜人先沿最短路到闸门，随后盗影推进 | 盗影在库房，守夜人在闸门 | 守夜人第 4 回合就占住闸门，玩家第 7 回合才进来，盗影来不及贴上；玩家开锁后逃离（`won`）。 |
 | `race_balanced_fast` | 两个盗影推进槽位后给守夜人一个槽位，再循环 | 盗影在天文室，守夜人在中庭 | 盗影当场标记，守夜人从天文室一路追到闸门，正好与玩家同时抵达；`escape` 不消耗回合，玩家先走掉（`won`）。 |
 | `guard_first_slow` | 与第一条相同 | 玩家在中庭使用灯油并额外绕行两步，使取得星核晚三回合 | 盗影标记，守夜人早已守在闸门；玩家进门即被抓（`lost_captured`）。 |
+| `charm_warded` | 与第一条相同 | 入口取钥匙后直接东进长廊取护符并用掉，随后北上取核、直线冲闸门；**不捡灯油** | 玩家在闸门与守夜人同处一室仍安然开锁撤离（`won`，余 1 灯火）。 |
+
+**护符这一条是对照组，不是凑数。** 前三条追踪里两条 `lost_captured` 都是空手硬闯闸门得的：
+玩家只有在闸门停一回合开锁，而守夜人守在闸门时「同室 + 持核」即击杀，这两条如实记录了
+不备护符的代价。`charm_warded` 用同样的 guard-first 调度、同样不带任何妥协，只因为在
+长廊用掉了护符，就在守夜人眼皮底下开锁走人。
+
+护符在 PDDL 里**没有对应谓词**，这是刻意的：它改变的是「守夜人是否把这个人当目标」，
+而不是世界状态。模拟器里的做法是在规则层短路 `kill_carrier`（`charm_active` 时根本不
+查询它是否可执行），同时把守夜人 recover 阶段的目标从 `captured` 撤成 `warden_at_gate`。
+给 domain 加一个 `charmed` 谓词会让动作表凭空多出一条没有意义的动作 —— 正是这一轮
+刚删掉 `mark_carrier` 时想要避免的那类东西。
+
+容量上值得注意：背包 4，钥匙 1 + 护符 1 + 星核 2 刚好满，而星核拿起后不能放下，
+所以这条路线无法携带灯油。护符换掉的正是「为了省灯火而绕路捡油」那一圈。
 
 三条追踪合起来说明一件事：**守夜人不需要封门也能赢**。`guard_first_fast` 里它占了门却抓不到人（标记没成立），`guard_first_slow` 里它同样占着门却抓到了人（标记成立）—— 决定胜负的是「有没有被贴上」，不是「门有没有被锁」。
 

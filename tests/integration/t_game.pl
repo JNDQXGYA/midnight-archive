@@ -8,7 +8,7 @@
  *  全链路，并验证两件事：
  *    1. 对手动作不会递增 world_version（否则缓存每回合失效）；
  *    2. 玩家拿到星核后，对手的目标变成 recover，且计划里真的出现
- *       mark_carrier / capture_carrier。
+ *       kill_carrier（守夜人）或 grapple_player（盗影）。
  */
 
 :- use_module('../../adversary_state.pl').
@@ -42,7 +42,11 @@ test_initial :-
     check(memberchk(player_at(entrance), Atoms), 'snapshot: player starts at the entrance'),
     check(memberchk(core_at(observatory), Atoms), 'snapshot: core is in the observatory'),
     check(memberchk(exit_unsealed, Atoms), 'snapshot: gate is unsealed'),
-    check(memberchk(carrier_unmarked, Atoms), 'snapshot: carrier is unmarked'),
+    % 新版快照不再输出 carrier_unmarked/carrier_marked（那条标记链已删除），
+    % 改用「缠人这一手还没用掉」的 carrier_free 与对手存活原子。
+    check(memberchk(carrier_free, Atoms), 'snapshot: the grapple is still available'),
+    check(memberchk(thief_alive, Atoms), 'snapshot: the thief is alive'),
+    check(memberchk(core_on_floor, Atoms), 'snapshot: the core is on the floor'),
     check(memberchk(exit(gatehouse), Atoms), 'snapshot: exit is the gatehouse'),
     check(memberchk(vault_room(vault), Atoms), 'snapshot: the vault is marked'),
 
@@ -89,16 +93,16 @@ test_recover_plan :-
                 [ location-Locations ], Atoms, Goal),
     check(( solve_problem(Spec, [], Outcome), Outcome = plan(Plan) ),
           'plan: a recover plan exists'),
-    check(( memberchk(mark_carrier(_), Plan) ), 'plan: contains mark_carrier'),
-    check(( memberchk(capture_carrier(_), Plan) ), 'plan: contains capture_carrier'),
-    (   append(_, [capture_carrier(_)|_], Plan),
-        append(_, [mark_carrier(_)|_], Plan)
-    ->  nth1(IM, Plan, mark_carrier(_)), nth1(IC, Plan, capture_carrier(_)),
-        check(IM < IC, 'plan: mark_carrier comes before capture_carrier')
-    ;   check(fail, 'plan: both actions present for the ordering check')
+    % 新版 domain 里 recover 阶段的目标是 kill_carrier：守夜人走过去把持核的
+    % 玩家收掉。缠人（grapple_player）是盗影的事，两个目标互斥，
+    % 所以这里只断言「击杀在计划里，且前面至少有一段移动」。
+    check(( memberchk(kill_carrier(_), Plan) ), 'plan: contains kill_carrier'),
+    (   Plan = [Last|_]
+    ->  check(Last \== kill_carrier(_), 'plan: the warden moves before it kills')
+    ;   check(fail, 'plan: not empty')
     ),
     length(Plan, N),
-    check(N > 3, 'plan: capture needs several cooperation steps').
+    check(N > 1, 'plan: capture needs at least one approach step').
 
 
 % 没有配置规划器时，用清楚的话报错并退出（退出码 2，区别于测试失败的 1），

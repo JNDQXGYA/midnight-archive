@@ -1,15 +1,17 @@
 /*  midnight_archive.pl -- 游戏启动入口与主流程。负责人：甲。
  *
- *  启动：
+ *  启动（课程评分入口）：
  *      swipl midnight_archive.pl
  *      ?- start.
+ *  九房间图 t_v2 + 两个对手各自执行（npc_v2）。start/0、start(Seed)、
+ *  start(Commands)、start(Seed,Commands) 全部走这一套，报告与 transcript
+ *  描述的就是它。
  *
- *  自动演示/测试：
- *      ?- start([take(brass_key), go(n), go(e), take(star_core),
- *                  go(s), go(e), unlock, escape]).
+ *  九房间随机图（展示用，地图与起点由种子抽）：
+ *      ?- start_v2r.        或  start_v2r(Seed).
  *
- *  本文件暂含最小文本输出，保证在丁的 ui.pl/content.pl 完成前即可联调；
- *  后续可由丁把输出替换为正式界面，不改变玩家动作和对手调用协议。
+ *  七房间旧玩法（保留给 v1 回归测试，不是评分入口）：
+ *      ?- reset_game(random).   /   reset_game(fixed).
  */
 
 :- module(midnight_archive,
@@ -19,6 +21,8 @@
           , start_v2/0
           , start_v2/1
           , start_v2/2
+          , start_on/3
+          , start_on/1
           , start_v2r/0
           , start_v2r/1
           , start_v2r/2
@@ -41,28 +45,33 @@
 
 %% start is det.
 %  交互式入口。启动时打印命令，满足课程对 start/0 的要求。
-%  每次都换一个随机种子：地图布局、物品位置、对手起点都会不同。
+%  每次都换一个随机种子：种子决定穿堂风与对手起点的抖动，但**地图固定**为
+%  九房间图 t_v2 —— 这样老师按课程要求跑 start. 时，玩到的是报告描述的那套
+%  规则（灯火 12/16、三瓶灯油、缠人不限次数、残响、双对手独立执行），
+%  而不是另一套七房间的旧玩法。
 start :-
     random_between(1, 999983, Seed),
     start_interactive_(Seed).
 
 %% start_interactive_(+Seed) is det.
-%  交互模式的公共部分：设种子 -> 按该种子摆图 -> 打印横幅与命令 -> 进循环。
-%  种子同时决定地图和穿堂风，所以同一 seed 的可复现性覆盖到「图长什么样」。
+%  交互模式的公共部分：设种子 -> 摆九房间固定图 -> 打印横幅与命令 -> 进循环。
 start_interactive_(Seed) :-
     set_random(seed(Seed)),
-    reset_game(random),
+    reset_game(v2),
     print_banner_,
-    format("  本局种子 ~w（地图与穿堂风均由它决定；要复现请输入 start(~w).）~n", [Seed, Seed]),
+    format("  本局种子 ~w（九房间图；种子决定穿堂风与对手起点抖动）~n", [Seed]),
+    format("  要原样复现这一局请输入 start(~w).~n", [Seed]),
     instructions,
     look,
     repl_.
 
 %% start(+Commands) is det.
 %  非交互入口，便于录制真实 transcript 与自动回归。
+%  与 start/0 走同一条路（九房间固定图），保证通关记录与默认入口是同一种玩法。
 start(Commands) :-
     is_list(Commands),
-    reset_game,
+    !,
+    reset_game(v2),
     print_banner_,
     instructions,
     look,
@@ -85,6 +94,35 @@ start(Seed, Commands) :-
     !,
     set_random(seed(Seed)),
     start(Commands).
+
+%% start_on(+Template, +Seed, +Commands) is det.
+%  指定九房间模板 + 固定种子 + 自动执行。演示录屏用：一张地图一条线，
+%  每张图都能单独复现，不依赖随机摆位。
+%  例：?- start_on(t_v2g, 7, [take(brass_key), go(e), ...]).
+start_on(Template, Seed, Commands) :-
+    atom(Template),
+    integer(Seed),
+    is_list(Commands),
+    set_random(seed(Seed)),
+    reset_game(v2(Template)),
+    print_banner_,
+    instructions,
+    look,
+    run_commands(Commands).
+
+%% start_on(+Template) is det.
+%  指定模板后进入交互模式（演示现场手打命令用）。
+start_on(Template) :-
+    atom(Template),
+    !,
+    random_between(1, 999983, Seed),
+    set_random(seed(Seed)),
+    reset_game(v2(Template)),
+    print_banner_,
+    format("  地图 ~w（九房间固定图）  种子 ~w~n", [Template, Seed]),
+    instructions,
+    look,
+    repl_.
 
 %% start_v2 is det.
 %  v2 玩法：九房间固定图 + 每个对手各自执行（见 npc_v2.pl）。
@@ -174,7 +212,7 @@ reset_game :-
 %  随机图下的对手行为退回 v1 的「一回合只让一个对手动作」，表现为
 %  「盗影动的时候守夜人不动，守夜人动的时候盗影不动」。加新模式时务必同步这里。
 reset_game(Layout) :-
-    (   memberchk(Layout, [v2, v2_random])
+    (   v2_layout_(Layout)
     ->  npc_v2:enable
     ;   npc_v2:disable
     ),
@@ -182,6 +220,14 @@ reset_game(Layout) :-
     npc_v2:reset_npc,
     player_actions:reset_draft,
     planner_bridge:plan_cache_clear.
+
+%% v2_layout_(+Layout) is semidet.
+%  哪些布局属于九房间玩法（要用 npc_v2 的两个对手各自执行）。
+%  v2(Template) 也是九房间固定图，别漏 —— 漏了就会退回 v1「一回合只让
+%  一个对手动作」，表现成「盗影动的时候守夜人不动」。
+v2_layout_(v2).
+v2_layout_(v2(_)).
+v2_layout_(v2_random).
 
 run_commands([]) :-
     !,

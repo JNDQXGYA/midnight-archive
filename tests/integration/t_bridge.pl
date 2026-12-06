@@ -37,9 +37,12 @@ mock_spec(spec('mock_1_1', 'midnight_archive_adversaries',
                  thief_at(vault),
                  warden_at(atrium),
                  core_at(atrium),
+                 core_on_floor,
                  phase_race,
                  exit_unsealed,
-                 carrier_unmarked
+                 thief_alive,
+                 warden_not_guarding,
+                 carrier_free
                ],
                [ thief_holds_core ])).
 

@@ -12,6 +12,8 @@ config.local.pl
 runtime/*
 !runtime/.gitkeep
 *.soln
+# 规划器 stderr 落盘（pyperplan_runner 的超时诊断用，跑完即弃）
+*.stderr
 
 # Editor and operating-system files
 .DS_Store

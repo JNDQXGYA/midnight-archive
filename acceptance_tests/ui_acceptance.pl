@@ -144,11 +144,12 @@ checks([
       contains(S, '大厅') ),
 
 % 移动后应连地图一起刷新；原地动作（take/use/unlock）不应重复整张图
+% 九房间图的入口只向东通往长廊，所以这里用 go(e) 而不是旧七房间的 go(n)。
 'move refreshes the floor plan'-
     ( midnight_archive:reset_game,
-      captured(midnight_archive:start(42, [go(n)]), S),
+      captured(midnight_archive:start(42, [go(e)]), S),
       contains(S, '@ = 你'),
-      contains(S, '【大厅】') ),
+      contains(S, '【长廊】') ),
 
 'stationary action does not redraw the map'-
     ( midnight_archive:reset_game,
@@ -229,33 +230,42 @@ checks([
       contains(S2, 'take brass_key') ),
 
 % --- 端到端：胜利 --------------------------------------------------------
+% 九房间图 t_v2：入口→长廊→天文室取核→展览馆→闸门。
+% 闸门口会被盗影缠住一次（它与你同速，这是设计），所以 escape 要按两次：
+% 第一次被吞掉但回合照走、盗影因此虚弱两回合，第二次才真正踏出去。
+% 这条路线也顺带验证了「缠人只吞命令、不吞回合」和「盗影同回合虚弱」。
 'victory route wins with fixed seed'-
     ( midnight_archive:reset_game,
-      set_random(seed(42)),
-      captured(midnight_archive:start(42,
-          [ take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
-            go(s), go(e), use(lamp_oil), unlock, escape ]), S),
+      set_random(seed(2)),
+      captured(midnight_archive:start(2,
+          [ take(brass_key), go(e), go(e), take(star_core),
+            go(s), go(s), unlock, escape, escape ]), S),
       game_state:game_status(won),
       contains(S, '你跨出了档案馆'),
-      contains(S, '共 10 回合') ),
+      contains(S, '缠住了你') ),
 
 'victory transcript is reproducible'-
     ( midnight_archive:reset_game,
-      captured(midnight_archive:start(42,
-          [ take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
-            go(s), go(e), use(lamp_oil), unlock, escape ]), S1),
+      captured(midnight_archive:start(2,
+          [ take(brass_key), go(e), go(e), take(star_core),
+            go(s), go(s), unlock, escape, escape ]), S1),
       midnight_archive:reset_game,
-      captured(midnight_archive:start(42,
-          [ take(brass_key), go(n), take(lamp_oil), go(e), take(star_core),
-            go(s), go(e), use(lamp_oil), unlock, escape ]), S2),
+      captured(midnight_archive:start(2,
+          [ take(brass_key), go(e), go(e), take(star_core),
+            go(s), go(s), unlock, escape, escape ]), S2),
       S1 == S2 ),
 
 % --- 端到端：失败 --------------------------------------------------------
+% 九房间图灯火只够撑 10 回合，而盗影固定 10 回合左右就入库 —— 两条败因几乎
+% 同时到达，谁先判负取决于穿堂风。种子 4 实测吹了 4 阵风，灯火在第 8 回合
+% 归零，判定为 lantern_empty；种子 2/3/42 同一条命令会先被判 core_secured。
+% 所以这里钉死种子 4：断言的是「灯火耗尽这条判负分支能被走到」，不是「随便
+% 一局都会这样输」。
 'lantern failure is reported'-
     ( midnight_archive:reset_game,
-      captured(midnight_archive:start(42,
-          [ go(e), go(w), go(e), go(w), go(e), go(w),
-            go(e), go(w), go(e), go(w), go(e), go(w) ]), S),
+      captured(midnight_archive:start(4,
+          [ wait, wait, wait, wait, wait, wait, wait, wait,
+            wait, wait, wait, wait, wait, wait, wait, wait ]), S),
       game_state:game_status(lost),
       game_state:loss_reason(Reason),
       Reason == lantern_empty,

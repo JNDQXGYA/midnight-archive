@@ -1,5 +1,3 @@
-; Pyperplan 2.1 BFS output, verified by verify_reference.py.
 (move_warden gatehouse gallery)
 (move_warden gallery observatory)
-(mark_carrier observatory)
-(capture_carrier observatory)
+(kill_carrier observatory)

@@ -45,7 +45,10 @@ class GameState:
     core: str = "ground"  # ground, player, thief, secured, recovered
     phase: str = "race"
     gate: str = "locked"  # locked, open（守夜人没有封门能力）
-    marked: bool = False
+    grappled: bool = False
+    # 护符是否已用掉。护符是规则层的事，PDDL 里没有对应谓词（见 rules.md §3.4）：
+    # 玩家用过之后守夜人不再把他当目标，本局永久生效。
+    charm_active: bool = False
     lamp: int = INITIAL_LAMP
     turn: int = 0
     inventory: frozenset[str] = frozenset()
@@ -131,11 +134,22 @@ class PddlAdapter:
                 f"(warden_at {state.warden})",
                 f"(player_at {state.player})",
                 f"(phase_{state.phase})",
-                "(carrier_marked)" if state.marked else "(carrier_unmarked)",
+                "(carrier_free)" if not state.grappled else "(carrier_free_used)",
+                # 新版 domain 里 take_core 需要一个独立的 core_on_floor：
+                # 「星核在地上」与「在哪间房」是两件事。core == "ground" 时给。
+                *(["(core_on_floor)"] if state.core == "ground" else []),
+                # 存活/驻守原子：npc_v2 侧维护，timeline 里没有出局与驻守概念，
+                # 恒定给出「盗影活着、守夜人没在驻守」。
+                "(thief_alive)",
+                "(warden_not_guarding)",
                 # 闸门在 PDDL 侧恒为未封锁：对手动作里没有封门，开门是玩家侧的事。
                 "(exit_unsealed)",
             ]
         )
+        # 护符生效时，守夜人眼里玩家不再是持核者：把 player_has_core 从
+        # 快照里摘掉，而不是给 domain 加一个 charmed 谓词。
+        # 这样 kill_carrier 的前置自然不成立，规划器也不会再排出击杀计划，
+        # 而 domain 不需要为一个纯规则层事实多背一条没有意义的动作。
         core_facts = {
             "ground": "(core_at observatory)",
             "player": "(player_has_core)",
@@ -150,7 +164,11 @@ class PddlAdapter:
         initial = "\n    ".join(facts)
         goal = "(and (core_secured) (warden_at gatehouse))"
         if state.phase == "recover":
-            goal = "(and (captured) (core_recovered))"
+            # 护符生效时守夜人不再把玩家当目标，所以 recover 阶段的击杀目标
+            # 整个撤掉，改为「留在闸门」—— 它仍在场，仍会追盗影，只是不抓人。
+            # 注意这不是伪造谓词：player_has_core 照常输出，世界状态没变，
+            # 变的只是守夜人这一侧的目标。
+            goal = "(and (captured) (core_recovered))" if not state.charm_active else "(warden_at_gate)"
         return f"""(define (problem live_snapshot)
   (:domain midnight_archive_adversaries)
   (:objects {objects} - location)
@@ -225,7 +243,7 @@ class PddlAdapter:
             thief=self._location(fact_set, "thief_at"),
             warden=self._location(fact_set, "warden_at"),
             core=core,
-            marked="(carrier_marked)" in fact_set,
+            grappled="(carrier_free)" not in fact_set,
             captured="(captured)" in fact_set,
             inventory=prior.inventory if core == "player" else prior.inventory - {"star_core"},
         )
@@ -308,6 +326,17 @@ class TimelineRunner:
             after_cost = replace(state, turn=state.turn + 1, lamp=max(0, state.lamp - 1))
             inventory = after_cost.inventory - {"lamp_oil"}
             return replace(after_cost, inventory=inventory, lamp=min(LAMP_CAP, after_cost.lamp + 4)), True, True
+        if command == "use_charm":
+            # 与新 domain 一致：护符不进 PDDL，只在规则层生效。
+            # 用掉之后本局永久免疫，守夜人不再把玩家当目标（但仍追盗影）。
+            if "ward_charm" not in state.inventory or state.charm_active:
+                return state, False, False
+            after_cost = self._spend_turn(state)
+            return replace(
+                after_cost,
+                inventory=after_cost.inventory - {"ward_charm"},
+                charm_active=True,
+            ), True, True
         if command == "use_key":
             if "brass_key" not in state.inventory or state.player != "gatehouse":
                 return state, False, False
@@ -382,22 +411,29 @@ class TimelineRunner:
         return "vault" if state.core == "thief" else "observatory"
 
     def _choose_recover_action(self, state: GameState, legal: dict[str, object]) -> Choice:
-        # 收网只需要「已标记 + 同室」，闸门不参与：守夜人没有封门动作，
+        # 击杀只需要「同室 + 他拿着核」，闸门不参与：守夜人没有封门动作，
         # 所以这里不存在 seal_exit 这一档，也没有开锁后的「延后一格再封」。
-        capture = f"(capture_carrier {state.player})"
-        mark = f"(mark_carrier {state.player})"
+        # 缠人（grapple_player）是盗影的事，与击杀互不依赖 ——
+        # 旧版的「先标记、再抓捕」那条链在 v3 规则里已经不存在了。
+        capture = f"(kill_carrier {state.player})"
+        mark = f"(grapple_player {state.player})"
+        # 护符生效：守夜人本局都不再把玩家当目标，所以即使同室也不排击杀。
+        # 这一条必须在这里挡，而不是只改目标 —— kill_carrier 只要前置成立，
+        # 规划器就会把它排进计划，captured 照样会落下来。
+        if state.charm_active:
+            capture = ""
         if capture in legal:
-            return Choice(capture, "Capture has highest priority because every PDDL precondition now holds.", "The thief waits because the warden completes the shared objective.")
+            return Choice(capture, "Capture has highest priority because every PDDL precondition now holds.", "The thief waits because the warden completes the objective.")
         if mark in legal:
-            return Choice(mark, "Marking is immediate because the carrier is co-located and the window can close next turn.", "The warden waits while the thief establishes the capture prerequisite.")
+            return Choice(mark, "The thief grapples because the carrier is co-located and has stopped in its room.", "The warden keeps closing on the carrier.")
 
         predicted = self._predict_next_room(state.player)
-        if state.marked:
+        if state.grappled:
             if state.warden == predicted:
                 return Choice(None, f"The warden waits at predicted intercept {predicted}; capture needs the carrier to arrive.", "The thief holds position while the guard covers the intercept.")
             action = self._move_toward("warden", state.warden, predicted, legal)
             if action is not None:
-                return Choice(action, f"The carrier is marked, so the warden moves toward predicted intercept {predicted} for capture.", "The thief waits while the warden closes on the marked carrier.")
+                return Choice(action, f"The thief has grappled the carrier, so the warden moves toward predicted intercept {predicted} for the kill.", "The thief recovers from its own grapple while the warden closes in.")
         if state.warden != "gatehouse":
             action = self._move_toward("warden", state.warden, "gatehouse", legal)
             warden_distance = self._distance(state.warden, "gatehouse")
@@ -408,6 +444,14 @@ class TimelineRunner:
                 f"The thief waits while the warden races the current exit deadline.",
             )
         action = self._move_toward("thief", state.thief, predicted, legal)
+        if state.charm_active:
+            # 护符生效后的说法必须与之前区分开：守夜人此刻站在闸门、玩家就在
+            # 它面前，却什么都不做 —— 这是本局最值得在日志里讲清楚的一件事。
+            return Choice(
+                action,
+                f"The ward charm is active, so the warden does not target the player; it only watches the exit while the thief advances toward {predicted}.",
+                "The warden holds the gatehouse but is barred from acting against the charmed player.",
+            )
         return Choice(
             action,
             f"The warden guards the exit; the thief advances toward graph-predicted room {predicted}.",
@@ -459,16 +503,29 @@ class TimelineRunner:
 
 FAST_ROUTE = ("take_brass_key", "north", "take_lamp_oil", "east", "take_core", "south", "east", "use_key", "escape")
 SLOW_ROUTE = ("take_brass_key", "north", "take_lamp_oil", "use_oil", "south", "north", "east", "take_core", "south", "east")
+# 护符路线：入口拿钥匙 -> 东进长廊（护符就在这间）-> 用掉 -> 北上取核 -> 南下回长廊
+# -> 东到闸门 -> 开锁 -> 撤离。十步，余 1 灯火。
+#
+# 为什么这条路线不捡灯油：容量 4（钥匙 1 + 护符 1 + 星核 2 刚好塞满），
+# 而星核拿起后不能放下，所以护送核的路上没有空间留给灯油。
+# 护符换掉的正是「为了省灯火而绕路捡油」那一圈 —— 守夜人不再抓你，
+# 你就不需要拖着灯油硬闯，直线冲门即可。
+CHARM_ROUTE = (
+    "take_brass_key", "east", "take_ward_charm", "use_charm",
+    "north", "take_core", "south", "east", "use_key", "escape",
+)
 
 
 def run_reference_traces(root: Path) -> dict[str, Trace]:
     guard_fast = TimelineRunner(root, "guard-first").run(FAST_ROUTE)
     balanced_fast = TimelineRunner(root, "race-balanced").run(FAST_ROUTE)
     guard_slow = TimelineRunner(root, "guard-first").run(SLOW_ROUTE)
+    charmed = TimelineRunner(root, "guard-first").run(CHARM_ROUTE)
     return {
         "guard_first_fast": guard_fast,
         "race_balanced_fast": balanced_fast,
         "guard_first_slow": guard_slow,
+        "charm_warded": charmed,
     }
 
 
@@ -478,14 +535,14 @@ def format_trace(name: str, trace: Trace) -> str:
         action = step.opponent_action or "wait"
         lines.append(
             f"T{step.after.turn} {step.command}: P={step.after.player} Th={step.after.thief} W={step.after.warden} "
-            f"phase={step.after.phase} core={step.after.core} gate={step.after.gate} marked={step.after.marked} "
+            f"phase={step.after.phase} core={step.after.core} gate={step.after.gate} grappled={step.after.grappled} "
             f"lamp={step.after.lamp} | enemy={action} | {step.selection_reason} | other={step.other_adversary_reason}"
         )
         if step.pickup_snapshot is not None:
             snapshot = step.pickup_snapshot
             lines.append(
                 f"  pickup-before-response: P={snapshot.player} Th={snapshot.thief} W={snapshot.warden} "
-                f"phase={snapshot.phase} core={snapshot.core} gate={snapshot.gate} marked={snapshot.marked} lamp={snapshot.lamp}"
+                f"phase={snapshot.phase} core={snapshot.core} gate={snapshot.gate} grappled={snapshot.grappled} lamp={snapshot.lamp}"
             )
     return "\n".join(lines)
 

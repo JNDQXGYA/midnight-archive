@@ -55,6 +55,9 @@
           , thief_stun_source/1
           , player_stunned/0
           , warden_guarding/0
+          , grapple_effect/0
+          , grappled_once/0
+          , kill_thief_by_warden/0
           , thief_pending_plan/1
           , all_npc_facts/1
           , clear_npc_state/0
@@ -76,6 +79,9 @@
 % 一句「被残响震住」用在缠身的情况下就是错的。
 :- dynamic thief_stun_source_/1.
 :- dynamic echo_dropped_/0.
+% 盗影这一局是否已经缠过人。缠人这一手一局只有一次，
+% 快照据此决定输出 carrier_free 还是 carrier_free_used。
+:- dynamic grappled_once_/0.
 :- dynamic deposit_ready_/0.
 :- dynamic ignores_player_/0.
 :- dynamic last_goal_/2.
@@ -108,6 +114,7 @@ reset_npc :-
     retractall(thief_stun_turns_(_)),
     retractall(thief_stun_source_(_)),
     retractall(echo_dropped_),
+    retractall(grappled_once_),
     retractall(deposit_ready_),
     retractall(ignores_player_),
     retractall(guard_until_(_)),
@@ -215,7 +222,7 @@ thief_turn(Events) :-
             ->  Events = []
             ;   switch_goal(thief, Goal),
                 fallback_target_(thief, Goal, Target),
-                catch(adversary_state:turn_for(Goal, [fallback_target(Target)], Ev0),
+                catch(adversary_state:turn_for(Goal, [agent(thief), fallback_target(Target)], Ev0),
                       _, Ev0 = []),
                 quiet_when_idle(Ev0, Ev1),
                 safer_route_(Ev1, Target, Ev2),
@@ -306,7 +313,25 @@ settling_deposit :-
     Room == Vault.
 
 %% thief_goal(-Goal) is det.
-%  星核在地上或自己手上 → 入库；玩家拿着 → 跟住玩家（拿不回来，只是施压）。
+%  星核在地上或自己手上 → 入库；玩家拿着 → 缠住他（grapple_player）。
+%
+%  缠人走 PDDL 动作 grapple_player：目标本身就是这个动作，规划器给出
+%  「走过去 + grapple」的计划，执行层校验前置（同室 / 持核 / 本局还没缠过）。
+%  carrier_free 被删掉后，这一手整局就不会再被规划出来。
+%
+%  **守夜人在场时不缠**：同室击杀是守夜人的活，盗影只在守夜人不在时才贴身。
+%  两个对手的目标因此互斥，不会出现「同一回合既被缠又被抓」的叠压。
+thief_goal([grapple_player(Room)]) :-
+    player_holds_core,
+    game_state:carrier_status(unmarked),
+    game_state:i_am_at(Room),
+    \+ warden_present_with_player,
+    % 「玩家这一回合停在它房间做事」是回合内事实，PDDL 前置表达不了，
+    % 由 note_player_command/1 记录的 stay_with_thief_/1 提供。
+    % 少了这一条，玩家捡起星核的那一回合就会被缠 —— 而规则明确规定
+    % 「拾取星核的那一回合不算」，先手抢核不该平白挨一次定身。
+    stay_with_thief_(Room),
+    !.
 thief_goal([core_secured]) :-
     (   thief_holds_core
     ;   game_state:at(star_core, _)
@@ -316,6 +341,12 @@ thief_goal([thief_at(Room)]) :-
     game_state:i_am_at(Room),
     !.
 thief_goal([]).
+
+%% warden_present_with_player is semidet.
+%  守夜人此刻与玩家同室。盗影据此让位：击杀归守夜人，缠人只在它不在时。
+warden_present_with_player :-
+    game_state:adversary_at(warden, Room),
+    game_state:i_am_at(Room).
 
 thief_holds_core :-
     game_state:enemy_holding(thief, star_core).
@@ -366,7 +397,7 @@ warden_step_(Events) :-
     ->  warden_goal(Goal),
         switch_goal(warden, Goal),
         fallback_target_(warden, Goal, Target),
-        (   catch(adversary_state:turn_for(Goal, [fallback_target(Target)], Ev0),
+        (   catch(adversary_state:turn_for(Goal, [agent(warden), fallback_target(Target)], Ev0),
                   _, Ev0 = [])
         ->  true
         ;   Ev0 = []
@@ -405,6 +436,9 @@ fallback_target_(warden, Goal, Room) :-
 
 goal_room_([thief_at(Room)], Room) :- !.
 goal_room_([warden_at(Room)], Room) :- !.
+goal_room_([grapple_player(Room)], Room) :- !.
+goal_room_([kill_carrier(Room)], Room) :- !.
+goal_room_([kill_thief(Room)], Room) :- !.
 goal_room_(_, none).
 
 %% warden_goal(-Goal) is det.
@@ -427,20 +461,31 @@ goal_room_(_, none).
 %
 %  抓到盗影之后不在这里处理：驻守由 warden_guarding/0 单独拦一道（见 warden_step_/1），
 %  驻守结束后星核在地上、人不在闸门，第 1 条自然把它送回闸门。
+warden_goal([kill_carrier(Room)]) :-
+    \+ ignores_player_,
+    player_holds_core,
+    game_state:i_am_at(Room),
+    !.
+warden_goal([kill_thief(Room)]) :-
+    thief_holds_core,
+    game_state:adversary_at(thief, Room),
+    !.
+% 驻守闸门：目标是「站到闸门」，不是动作名 guard_gate。
+% guard_gate 没有效果（原地不动就是它的全部含义），拿它当目标会让规划器
+% 永远找不到解 —— 目标必须是一个能被动作效果制造出来的事实。
+% 「到闸门」由 move_warden 制造；到达之后每回合不再移动，就是驻守。
 warden_goal([warden_at(Room)]) :-
     core_on_floor,
     warden_not_at_gate,
     world:exit_location(Room),
     !.
+% 击杀盗影后就地驻守：同样不能用 guard_core 当目标，用「留在原地」表达 ——
+% 它已经在赃物旁边，目标就是当前房间，规划器给出空计划，脚本层的
+% guard_until_ 计数器负责这三回合不动。
 warden_goal([warden_at(Room)]) :-
-    thief_held_at_round_start_,
-    thief_holds_core,
-    game_state:adversary_at(thief, Room),
-    !.
-warden_goal([warden_at(Room)]) :-
-    \+ ignores_player_,
-    player_holds_core,
-    game_state:i_am_at(Room),
+    thief_dead_,
+    core_on_floor,
+    game_state:adversary_at(warden, Room),
     !.
 warden_goal([warden_at(Room)]) :-
     world:exit_location(Room).
@@ -628,8 +673,32 @@ maybe_grapple_(Events) :-
     ;   Events = []
     ).
 
+%% grapple_effect is det.
+%  PDDL 动作 grapple_player 真正落地时调用（由 adversary_state:add_atom_/1 接）。
+%  与脚本层 maybe_grapple_/1 走同一套计数：玩家定身 1 回合、盗影虚弱 2 回合。
+%  两条触发路径共用这里，避免「规划器触发一次、脚本层又触发一次」把定身叠成两回合。
+grapple_effect :-
+    assertz(grappled_once_),
+    (   \+ player_stunned
+    ->  assertz(player_stun_turns_(1))
+    ;   true
+    ),
+    tangle_thief_(2).
+
+%% grappled_once is semidet.
+%  本局盗影是否已经缠过人。快照据此决定是否还输出 carrier_free。
+grappled_once :-
+    grappled_once_.
+
+%% kill_thief_by_warden is det.
+%  PDDL 动作 kill_thief 落地时调用：盗影出局、星核掉在它倒下的房间，
+%  守夜人就地驻守三个回合。房间从当前状态读，不需要调用方传参。
+kill_thief_by_warden :-
+    game_state:adversary_at(thief, Room),
+    kill_thief(Room),
+    start_guarding_.
+
 %% tangle_thief_(+Turns) is det.
-%  盗影缠住你之后自己也要缓两个回合 —— 它就缠在你身上，跑不动。
 %  与「星核残响」共用同一个计数器：两者都是「盗影接下来几回合不动」，
 %  取较长的那一个（残响本来就要求玩家付出一次道具，不该被缠人冲短）。
 tangle_thief_(Turns) :-
@@ -680,6 +749,7 @@ clear_npc_state :-
     retractall(thief_stun_turns_(_)),
     retractall(thief_stun_source_(_)),
     retractall(echo_dropped_),
+    retractall(grappled_once_),
     retractall(deposit_ready_),
     retractall(ignores_player_),
     retractall(last_goal_(_, _)),

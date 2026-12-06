@@ -92,6 +92,12 @@ reset_state(v2) :-
     !,
     world:set_room_set(v2),
     reset_state_(fixed).
+%  v2(Template)：九房间固定图，但由调用方指定是哪一张（演示 「一图一条线」用）。
+reset_state(v2(Template)) :-
+    !,
+    world:set_room_set(v2),
+    world:use_layout(fixed(Template)),
+    reset_state_after_layout_.
 reset_state(v2_random) :-
     !,
     world:set_room_set(v2),
@@ -103,6 +109,13 @@ reset_state(Layout) :-
 
 reset_state_(Layout) :-
     world:use_layout(Layout),
+    reset_state_after_layout_.
+
+%% reset_state_after_layout_ is det.
+%  布局已经摆好（room_at_ / start_pos_ 就位）之后的公共状态初始化。
+%  拆出来是为了让 use_layout(fixed(Template)) 这条路径复用同一段代码 ——
+%  布局由调用方指定时不能再调 use_layout/1 一次，否则会覆盖掉指定结果。
+reset_state_after_layout_ :-
     retractall(i_am_at(_)),
     retractall(at(_, _)),
     retractall(inventory(_)),
@@ -302,7 +315,6 @@ legal_state_snapshot(Atoms) :-
     exactly_one_(adversary_at(warden, _)),
     exactly_one_(phase(_)),
     exactly_one_(gate_state(_)),
-    exactly_one_(carrier_status(_)),
     findall(CoreAtom, core_atom_(CoreAtom), CoreAtoms),
     require_one_core_(CoreAtoms),
     CoreAtoms = [CoreAtom],
@@ -316,13 +328,17 @@ legal_state_snapshot(Atoms) :-
     phase_atom_(Phase, PhaseAtom),
     gate_state(Gate),
     gate_atom_(Gate, GateAtom),
-    carrier_status(Carrier),
-    carrier_atom_(Carrier, CarrierAtom),
+    findall(A, carrier_free_atom_(A), CarrierFree),
+    findall(A, core_floor_atom_(A), CoreFloor),
+    enemy_atoms_(EnemyAtoms),
     captured_atoms_(CapturedAtoms),
     append([ Links
            , [vault_room(Vault), exit(Exit)]
            , [player_at(Player), thief_at(Thief), warden_at(Warden)]
-           , [CoreAtom, PhaseAtom, GateAtom, CarrierAtom]
+           , [CoreAtom, PhaseAtom, GateAtom]
+           , CoreFloor
+           , CarrierFree
+           , EnemyAtoms
            , CapturedAtoms
            ], Atoms).
 
@@ -337,6 +353,13 @@ core_atom_(core_secured) :-
     core_secured.
 core_atom_(core_recovered) :-
     core_recovered.
+
+%% core_floor_atom_(-Atom) is semidet.
+%  「星核躺在地上」与「躺在哪一间」是两件事：前者是 take_core 的前置，
+%  后者是 core_at(Room)。core_atom_ 一次只产出一个原子（保持唯一性不变量），
+%  所以这条单独输出，与 core_at 并存。
+core_floor_atom_(core_on_floor) :-
+    at(star_core, _).
 
 require_one_core_([_]) :-
     !.
@@ -354,6 +377,42 @@ gate_atom_(open,   exit_unsealed).
 
 carrier_atom_(unmarked, carrier_unmarked).
 carrier_atom_(marked, carrier_marked).
+
+%% carrier_free_atom_(-Atom) is semidet.
+%  缠人这一手一局只能生效一次：还没被缠过就输出 carrier_free，
+%  缠过之后**什么都不输出** —— 效果里删掉它，世界就再也没有这个原子。
+%
+%  为什么不用「成对原子」：那要求效果同时「删旧的、加新的」，而删与加是
+%  两步，写回自检时中间态必然对不上。存在型原子（有就是有）在 STRIPS 里更干净。
+carrier_free_atom_(carrier_free) :-
+    \+ catch(npc_v2:grappled_once, _, fail).
+
+%% enemy_atoms_(-Atoms) is det.
+%  对手自身的状态原子。这些在 game_state 里没有对应事实，由 npc_v2 的
+%  脚本层标记提供（thief_dead / thief_stunned / warden_guarding）。
+%  每次都必须给出确定值，否则快照不完整、规划器会认为前置永远缺一块。
+enemy_atoms_(Atoms) :-
+    (   catch(npc_v2:thief_dead, _, fail)
+    ->  Status = [thief_killed]
+    ;   catch(npc_v2:thief_stunned, _, fail)
+    ->  Status = [thief_alive, thief_weary]
+    ;   Status = [thief_alive]
+    ),
+    (   catch(npc_v2:warden_guarding, _, fail)
+    ->  Guard = [warden_guarding]
+    ;   Guard = [warden_not_guarding]
+    ),
+    append(Status, Guard, Atoms0),
+    (   warden_stands_at_gate_
+    ->  Atoms = [warden_at_gate|Atoms0]
+    ;   Atoms = Atoms0
+    ).
+
+%% warden_stands_at_gate_ is semidet.
+%  守夜人此刻就站在闸门。这是世界状态，不是「它正打算去」。
+warden_stands_at_gate_ :-
+    adversary_at(warden, Room),
+    exit_location(Room).
 
 captured_atoms_([captured]) :-
     captured,
