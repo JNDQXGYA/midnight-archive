@@ -92,6 +92,12 @@ reset_state(v2) :-
     !,
     world:set_room_set(v2),
     reset_state_(fixed).
+%  v2(Template)：九房间固定图，但由调用方指定是哪一张（演示 「一图一条线」用）。
+reset_state(v2(Template)) :-
+    !,
+    world:set_room_set(v2),
+    world:use_layout(fixed(Template)),
+    reset_state_after_layout_.
 reset_state(v2_random) :-
     !,
     world:set_room_set(v2),
@@ -103,6 +109,13 @@ reset_state(Layout) :-
 
 reset_state_(Layout) :-
     world:use_layout(Layout),
+    reset_state_after_layout_.
+
+%% reset_state_after_layout_ is det.
+%  布局已经摆好（room_at_ / start_pos_ 就位）之后的公共状态初始化。
+%  拆出来是为了让 use_layout(fixed(Template)) 这条路径复用同一段代码 ——
+%  布局由调用方指定时不能再调 use_layout/1 一次，否则会覆盖掉指定结果。
+reset_state_after_layout_ :-
     retractall(i_am_at(_)),
     retractall(at(_, _)),
     retractall(inventory(_)),

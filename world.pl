@@ -691,6 +691,23 @@ current_template(T) :-
 % ---------------------------------------------------------------------------
 
 %% use_layout(+Mode) is det.
+%  另支持 use_layout(fixed(Template))：指定模板 + 固定房间映射 + 固定起点。
+%  演示要「一张地图录一条线」，所以要有办法钉死是哪一张图，而不是每次都
+%  落到 t_v2。Template 必须是 v2_templates/1 里的九房间模板。
+use_layout(fixed(Template)) :-
+    atom(Template),
+    v2_templates(Templates),
+    memberchk(Template, Templates),
+    !,
+    set_room_set(v2),
+    retractall(layout_mode_(_)),
+    assertz(layout_mode_(fixed)),
+    set_template_(Template),
+    retractall(room_at_(_, _)),
+    retractall(start_pos_(_, _)),
+    fixed_rooms,
+    fixed_starts.
+
 use_layout(Mode) :-
     memberchk(Mode, [fixed, random]),
     (   room_set_(_)
