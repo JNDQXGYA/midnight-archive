@@ -33,7 +33,11 @@ test(initial_snapshot) :-
     memberchk(core_at(observatory), Atoms),
     memberchk(phase_race, Atoms),
     memberchk(exit_unsealed, Atoms),
-    memberchk(carrier_unmarked, Atoms),
+    % 缠人这一手开局还没用掉；标记链（carrier_unmarked/marked）已随 mark_carrier
+    % 一起删除，改由 carrier_free 表达「一局一次」。
+    memberchk(carrier_free, Atoms),
+    memberchk(core_on_floor, Atoms),
+    memberchk(thief_alive, Atoms),
     memberchk(link(gallery, gatehouse), Atoms),
     current_goal(Goal),
     Goal == [core_secured, warden_at(gatehouse)].

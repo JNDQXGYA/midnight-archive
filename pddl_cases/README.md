@@ -8,10 +8,10 @@
 
 | 文件 | 起始快照 | 目标 |
 | --- | --- | --- |
-| `../adversary_problem.pddl` | 开局，盗影在库房、守夜人在档案室、玩家在入口、星核在天文室 | `core_secured` 且守夜人在闸门 |
+| `../adversary_problem.pddl` | 开局，盗影在库房、守夜人在档案室、玩家在入口、星核在天文室 | `core_secured` |
 | `default_race_problem.pddl` | 默认问题的回归副本 | 同默认问题 |
-| `recover_goal_problem.pddl` | 玩家和盗影同在天文室，玩家已持星核，守夜人在闸门 | `captured` 和 `core_recovered` |
-| `cooperation_problem.pddl` | 盗影在库房、守夜人在档案室、玩家在天文室并已持星核 | 完整的标记、抓捕协作 |
+| `recover_goal_problem.pddl` | 玩家和盗影同在天文室，玩家已持星核，守夜人在闸门 | `captured` |
+| `cooperation_problem.pddl` | 盗影在长廊、守夜人在库房、玩家在天文室并已持星核 | `thief_weary` 与 `captured`（缠人 + 击杀） |
 
 这三个 `.pddl` 文件是彼此独立的静态规划基线，并不表示同一局游戏的连续时刻。连续三角色演示由 `tools/timeline_runner.py` 生成。
 
@@ -23,12 +23,18 @@
 | `move_warden(From, To)` | 守夜人在 From 且有地图连接 | 守夜人到 To | 三个场景 |
 | `take_core(Loc)` | `race`，盗影与星核同处 | 盗影持有星核 | 默认 |
 | `secure_core(Loc)` | `race`，盗影持有星核且 Loc 是库房 | `core_secured` | 默认 |
-| `mark_carrier(Loc)` | `recover`，盗影与携带者同处且未标记 | `carrier_marked` | 变化、协作 |
-| `capture_carrier(Loc)` | `recover`，守夜人与携带者同处且已标记 | `captured` 和 `core_recovered` | 变化、协作 |
+| `grapple_player(Loc)` | `recover`，盗影与持核玩家同处且本局还没缠过 | 玩家下一回合定身；盗影虚弱两回合 |
+| `guard_gate(Loc)` | `core_on_floor`，守夜人在闸门 | 原地驻守（无状态变化） |
+| `guard_core` | 盗影已出局，星核在地上 | 就地驻守三回合（无状态变化） |
+| `kill_carrier(Loc)` | `recover`，守夜人与持核玩家同处 | `captured` 和 `core_recovered` |
+| `kill_thief(Loc)` | 守夜人与持核盗影同处 | 盗影出局，星核掉在原地 |
 
-**六个动作，没有 `seal_exit`。** 闸门开局就是 `locked`，开锁是玩家侧（Prolog）的动作，
-守夜人全程不碰那扇门 —— 它的职责只有「抓到拿核的人」。因此 `capture_carrier` 的前提
-只到 `carrier_marked` + 同室为止，与闸门状态无关。
+**九个动作，没有 `seal_exit`。** 闸门开局就是 `locked`，开锁是玩家侧（Prolog）的动作，
+守夜人全程不碰那扇门 —— 它的职责只有「抓到拿核的人」。因此 `kill_carrier` 的前提
+只到「同室 + 他拿着核」为止，与闸门状态无关。
+
+旧版的 `mark_carrier` / `capture_carrier`（盗影先标记、守夜人再抓捕）已删除：
+规则原文是「守夜人不区分身份，抓到拿核的人就结束」，不需要任何人给它授权。
 
 星核状态 `core_at`、`thief_holds_core`、`player_has_core`、`core_secured`、`core_recovered` 互斥。每次所有权转移都删除前一事实并加入后一事实。
 

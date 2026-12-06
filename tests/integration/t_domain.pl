@@ -27,8 +27,12 @@ expected_signature(move_thief/2).
 expected_signature(move_warden/2).
 expected_signature(take_core/1).
 expected_signature(secure_core/1).
-expected_signature(mark_carrier/1).
-expected_signature(capture_carrier/1).
+expected_signature(grapple_player/1).
+expected_signature(guard_gate/1).
+% guard_core 是 0 参数动作：它不带 ?loc，倒在哪间房就在哪间房守。
+expected_signature(guard_core/0).
+expected_signature(kill_carrier/1).
+expected_signature(kill_thief/1).
 
 main :-
     flag(failures, _, 0),

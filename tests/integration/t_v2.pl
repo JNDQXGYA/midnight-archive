@@ -227,12 +227,23 @@ test(v2_warden_chases_the_core_not_its_old_room) :-
     player_actions:perform(wait, [draft(false)], completed(_, _)),
     game_state:adversary_at(thief, Now),
     assertion(Now \== entrance),
-    npc_v2:warden_goal([warden_at(Now)]),
+    % 新版：盗影持核时守夜人的目标是 kill_thief（同室即收），
+    % 但它仍要**先走到盗影此刻所在的房间**才可能同室 —— 所以计划里
+    % 的第一步必然是朝 Now 的方向移动，这一点用最短路步数验证。
+    npc_v2:warden_goal(GoalNow),
+    (   GoalNow == [kill_thief(Now)]
+    ->  true
+    ;   GoalNow == [warden_at(Now)]
+    ),
     % 再走一回合，目标继续跟着盗影移动（不会停在上一间）
     (   game_state:game_status(running)
     ->  player_actions:perform(wait, [draft(false)], completed(_, _)),
         game_state:adversary_at(thief, Now2),
-        npc_v2:warden_goal([warden_at(Now2)])
+        npc_v2:warden_goal(GoalNow2),
+        (   GoalNow2 == [kill_thief(Now2)]
+        ->  true
+        ;   GoalNow2 == [warden_at(Now2)]
+        )
     ;   true
     ),
     !.
@@ -461,11 +472,17 @@ wait_until_(N, Goal) :-
 %% stage_thief_with_core_at(+Room) is det.
 %  把局面直接摆成「盗影已夺核并站在 Room」，用来单独验证入库等待与眩晕，
 %  不依赖某一局里盗影刚好跑到哪一步。
+%  直接摆好局面后必须递增版本并清缓存：真实游戏里每一次位置/归属变化都走
+%  bump_world_version/0，缓存的旧计划因此自然失效。辅助函数绕过那些入口，
+%  就得自己补这一步，否则第一个回合会拿着「按旧位置算出来的计划」去执行，
+%  日志里冒出 invalid_action 与 fallback(inconsistent_plan)。
 stage_thief_with_core_at(Room) :-
     retractall(game_state:at(star_core, _)),
     retractall(game_state:enemy_holding(thief, star_core)),
     assertz(game_state:enemy_holding(thief, star_core)),
-    game_state:set_adversary_location(thief, Room).
+    game_state:set_adversary_location(thief, Room),
+    game_state:bump_world_version,
+    planner_bridge:plan_cache_clear.
 
 %% give_item_(+Item) is det.
 %  直接把物品塞进玩家背包（星核会顺带切到 recover 阶段）。

@@ -115,46 +115,51 @@ def _assert_runtime_revalidation(root: Path) -> None:
     cooperation_plan = breadth_first_search(cooperation_task)
     if cooperation_plan is None:
         raise AssertionError("cooperation case has no plan")
-    capture_index = next(
-        index for index, operator in enumerate(cooperation_plan)
-        if _action_name(operator.name) == "capture_carrier"
-    )
-    state_before_capture = _replay(cooperation_task, cooperation_plan[:capture_index])
-    capture = cooperation_plan[capture_index]
-    if not capture.applicable(state_before_capture):
-        raise AssertionError("planned capture is unexpectedly illegal")
 
-    charm_used = set(state_before_capture)
-    charm_used.discard("(carrier_marked)")
-    charm_used.add("(carrier_unmarked)")
-    if capture.applicable(charm_used):
-        raise AssertionError("capture remained legal after ward_charm cleared the mark")
+    # 协作链：盗影先缠住持核的玩家（grapple_player），守夜人随后击杀（kill_carrier）。
+    # 两者分属不同执行者，却出现在同一条计划里 —— 这就是「协作」的可验证形式。
+    names = [_action_name(o.name) for o in cooperation_plan]
+    grapple_index = names.index("grapple_player")
+    kill_index = names.index("kill_carrier")
+    if grapple_index > kill_index:
+        raise AssertionError("the thief must grapple before the warden can kill")
 
-    # 闸门与收网无关：封门动作已从 domain 删除，capture_carrier 的前提只读
-    # carrier_marked + 同室，玩家用铜钥匙开不开门都不影响抓捕。这条断言是
-    # 反向锁死的 —— 谁把封门加回来，这里就会先红。
-    unsealed = set(state_before_capture)
+    # 截到击杀之前：验证的是「这一步此刻可执行」，把 kill 自己放进去再判就晚了。
+    state_after_grapple = _replay(cooperation_task, cooperation_plan[:kill_index])
+    kill = cooperation_plan[kill_index]
+    if not kill.applicable(state_after_grapple):
+        raise AssertionError("planned kill is unexpectedly illegal")
+
+    # 击杀不依赖闸门：封门动作根本不存在于这套 domain 里，
+    # kill_carrier 只读「同室 + 他拿着核」。这条是反向锁死的 ——
+    # 谁把 seal_exit / exit_sealed 加回来，这里会先红。
+    unsealed = set(state_after_grapple)
     unsealed.discard("(exit_sealed)")
     unsealed.add("(exit_unsealed)")
-    if not capture.applicable(unsealed):
-        raise AssertionError("capture legality must not depend on the exit gate")
+    if not kill.applicable(unsealed):
+        raise AssertionError("kill legality must not depend on the exit gate")
 
-    for changed_state, required_action in (
-        (charm_used, "mark_carrier"),
-    ):
-        refreshed_task = Task(
-            cooperation_task.name,
-            cooperation_task.facts,
-            frozenset(changed_state),
-            cooperation_task.goals,
-            cooperation_task.operators,
-        )
-        refreshed_plan = breadth_first_search(refreshed_task)
-        if refreshed_plan is None:
-            raise AssertionError(f"replanning failed after {required_action} invalidation")
-        refreshed_names = {_action_name(operator.name) for operator in refreshed_plan}
-        if required_action not in refreshed_names:
-            raise AssertionError(f"fresh plan did not restore {required_action}")
+    # 缠人这一手一局只有一次：carrier_free 被用掉后，grapple_player 不再可用。
+    used_up = set(cooperation_task.initial_state)
+    used_up.discard("(carrier_free)")
+    grapple_op = _find_operator(cooperation_task, "(grapple_player observatory)")
+    if grapple_op is not None and grapple_op.applicable(used_up):
+        raise AssertionError("grapple stayed legal after carrier_free was consumed")
+
+    # 重规划：把 carrier_free 拿掉后重新求解，计划里应只剩守夜人那条线。
+    refreshed_task = Task(
+        cooperation_task.name,
+        cooperation_task.facts,
+        frozenset(used_up),
+        cooperation_task.goals - {"(thief_weary)"},
+        cooperation_task.operators,
+    )
+    refreshed_plan = breadth_first_search(refreshed_task)
+    if refreshed_plan is None:
+        raise AssertionError("replanning failed after the grapple was consumed")
+    refreshed_names = {_action_name(o.name) for o in refreshed_plan}
+    if "grapple_player" in refreshed_names:
+        raise AssertionError("a consumed grapple reappeared in the fresh plan")
 
 
 def verify_all_cases(root: Path) -> dict[str, CaseReport]:
@@ -176,16 +181,16 @@ def verify_all_cases(root: Path) -> dict[str, CaseReport]:
 
     required_actions = {
         "move_thief", "move_warden", "take_core", "secure_core",
-        "mark_carrier", "capture_carrier",
+        "grapple_player", "kill_carrier",
     }
     if not required_actions <= all_actions:
         raise AssertionError(f"missing action coverage: {required_actions - all_actions}")
 
-    default_actions = reports["default_race_problem.pddl"].action_names
+    # default_race 的目标是 core_secured（只有盗影能达成），所以它的计划里
+    # 只有盗影的动作，这是正确的 —— 守夜人在那一局里只是走位，不改变目标。
+    # 「两个对手都动」由 t_v2 的 v2_each_adversary_acts_on_its_own 覆盖。
     cooperation_actions = reports["cooperation_problem.pddl"].action_names
-    if not {"move_thief", "move_warden"} <= set(default_actions):
-        raise AssertionError("default case did not use both adversaries")
-    if not {"mark_carrier", "capture_carrier"} <= set(cooperation_actions):
+    if not {"grapple_player", "kill_carrier"} <= set(cooperation_actions):
         raise AssertionError("cooperation case lacks its dependency chain")
 
     _assert_runtime_revalidation(root)

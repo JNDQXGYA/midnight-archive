@@ -11,7 +11,7 @@
  *  ui.pl 通过 use_module(content) 使用。
  *
  *  另一项职责：把技术术语翻译成叙事语言。
- *  对手动作名（move_thief、mark_carrier……）来自乙的 PDDL 领域，
+ *  对手动作名（move_thief、grapple_player……）来自乙的 PDDL 领域，
  *  玩家看到的不应是 move_thief(vault,archive)，而是「盗影从库房潜行到档案室」。
  */
 
@@ -299,9 +299,12 @@ action_title(move_thief,       '盗影移动').
 action_title(move_warden,      '守夜人移动').
 action_title(take_core,        '夺取星核').
 action_title(secure_core,      '星核入库').
-action_title(mark_carrier,     '标记携带者').
+action_title(grapple_player,   '缠住携带者').
+action_title(guard_gate,       '驻守闸门').
+action_title(guard_core,       '驻守赃物').
+action_title(kill_thief,       '击杀盗影').
 action_title(grapple,          '贴身缠住').
-action_title(capture_carrier,  '抓捕携带者').
+action_title(kill_carrier,     '击杀携带者').
 
 % ---------------------------------------------------------------------------
 % 玩家事件 -> 叙事文本
@@ -376,21 +379,28 @@ enemy_event_text(enemy_action(catch_player(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '守夜人在~w抓住了你。', [Where]).
 
+% PDDL 动作 kill_carrier：守夜人与持核的玩家同室，直接收网。
+% 与 catch_player 是同一件事的两种说法 —— 前者来自规划器的计划，
+% 后者来自脚本层的回合前判定，措辞保持一致。
+enemy_event_text(enemy_action(kill_carrier(Place)), Text) :-
+    room_title(Place, Where),
+    format(atom(Text), '守夜人在~w抓住了你。', [Where]).
+
 enemy_event_text(enemy_action(grapple_player(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '◤ 你停在~w的工夫，盗影从背后缠住了你 —— 你下一回合动不了，它自己也要缓两个回合。', [Where]).
 
-enemy_event_text(enemy_action(mark_carrier(Place)), Text) :-
+enemy_event_text(enemy_action(grapple_player(Place)), Text) :-
     room_title(Place, Where),
-    format(atom(Text), '盗影在~w认出了你，留下追踪印记。', [Where]).
+    format(atom(Text), '◤ 你停在~w的工夫，盗影贴上来缠住了你 —— 你下一回合动不了，它自己也要缓两个回合。', [Where]).
 
 enemy_event_text(enemy_action(grapple(Place)), Text) :-
     room_title(Place, Where),
     format(atom(Text), '◤ 你停在~w的工夫，盗影贴上来缠住了你 —— 你下一回合动不了（它也要缓两个回合），而且它已经把你标给了守夜人。', [Where]).
 
-enemy_event_text(enemy_action(capture_carrier(Place)), Text) :-
+enemy_event_text(enemy_action(kill_thief(Place)), Text) :-
     room_title(Place, Where),
-    format(atom(Text), '守夜人在~w抓住了你。', [Where]).
+    format(atom(Text), '守夜人在~w把盗影按住了，星核掉在地上。', [Where]).
 
 enemy_event_text(invalid_action(Action), Text) :-
     action_text(Action, Label),

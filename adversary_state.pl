@@ -76,18 +76,46 @@ turn_for(Goal, Options, Events) :-
     ->  Target = Given
     ;   fallback_target_(Atoms0, Target)
     ),
+    (   opt_agent_(Options, A)
+    ->  Agent = A
+    ;   Agent = any
+    ),
+    % PDDL 的 :goal 只能写谓词，不能写动作名。盗影/守夜人的目标里有的就是
+    % 动作本身（grapple_player / kill_carrier / kill_thief / guard_gate），
+    % 直接渲染进去 pyperplan 会报 "unknown predicate grapple_player"。
+    % 这里把它们翻译成「执行完那个动作之后世界该出现的事实」再求解 ——
+    % 解出的计划末步自然就是那个动作。
+    goal_form_(Goal, PlanGoal),
     adversary_execution:adversary_turn(
         Atoms0,
         [ version(Version),
-          goal(Goal),
+          goal(PlanGoal),
+          agent(Agent),
           fallback_target(Target),
-          solver(adversary_state:solve_with(Goal))
+          solver(adversary_state:solve_with(PlanGoal))
         ],
         Events, Atoms1),
     apply_atoms(Atoms0, Atoms1).
 
+%% goal_form_(+Goal,-PlanGoal) is det.
+%  动作目标 -> 效果事实。已经是事实的（thief_at/warden_at/core_secured）原样保留。
+goal_form_([], []) :- !.
+goal_form_([G|Rest], [P|RestP]) :-
+    goal_form_atom_(G, P),
+    goal_form_(Rest, RestP).
+
+goal_form_atom_(grapple_player(_), thief_weary).
+goal_form_atom_(guard_gate(_), warden_at_gate).
+goal_form_atom_(guard_core, warden_guarding).
+goal_form_atom_(kill_carrier(_), captured).
+goal_form_atom_(kill_thief(_), thief_killed).
+goal_form_atom_(G, G).
+
 opt_target_([fallback_target(T)|_], T) :- !.
 opt_target_([_|Rest], T) :- opt_target_(Rest, T).
+
+opt_agent_([agent(A)|_], A) :- !.
+opt_agent_([_|Rest], A) :- opt_agent_(Rest, A).
 
 %% snapshot_atoms(-Atoms) is det.
 snapshot_atoms(Atoms) :-
@@ -179,6 +207,20 @@ remove_atom_(exit_unsealed) :- !.
 remove_atom_(carrier_unmarked) :- !.
 remove_atom_(carrier_marked) :- !.
 
+% 对手自身的状态原子：由 npc_v2 的脚本层标记决定，不是 game_state 的事实。
+% 效果里删掉它们只是为了让「下一步的前置」失效，真实状态由脚本层维护，
+% 这里什么都不用做 —— 但**必须**有子句，否则 apply_atoms 会抛
+% unhandled_removed_atom，异常又被 turn_for 的 catch 吞掉，
+% 症状是「盗影整回合不动」，极难定位。
+remove_atom_(carrier_free) :- !.
+remove_atom_(thief_alive) :- !.
+remove_atom_(thief_weary) :- !.
+remove_atom_(thief_killed) :- !.
+remove_atom_(warden_at_gate) :- !.
+remove_atom_(warden_guarding) :- !.
+remove_atom_(warden_not_guarding) :- !.
+remove_atom_(core_on_floor) :- !.
+
 % 阶段由甲在玩家动作里切换，对手不碰。
 remove_atom_(phase_race) :- !.
 remove_atom_(phase_recover) :- !.
@@ -228,6 +270,33 @@ add_atom_(carrier_unmarked) :-
     !,
     retractall(game_state:carrier_status(_)),
     assertz(game_state:carrier_status(unmarked)).
+
+% 缠住玩家：这是 PDDL 动作真正要落地的效果部分。
+% 玩家下一回合被定身 1 回合、盗影自己虚弱 2 回合，都由 npc_v2 的计数器承担
+% （与脚本层 maybe_grapple_/1 走同一套计数），这里只负责把「本局这一手用掉了」
+% 这件事记下来：使 carrier_free 在下一回合的快照里消失。
+add_atom_(thief_weary) :-
+    !,
+    catch(npc_v2:grapple_effect, _, true).
+
+% 击杀盗影：出局 + 星核掉在原地。npc_v2:kill_thief/1 已经封装了这两件事。
+add_atom_(thief_killed) :-
+    !,
+    catch(npc_v2:kill_thief_by_warden, _, true).
+
+add_atom_(core_on_floor) :- !.
+
+% carrier_free_used 是 carrier_free 的「已用掉」对应物：真实状态里由
+% npc_v2:grappled_once_/0 承载，快照每次重新推导，这里不需要写回。
+% 但必须给一个子句，否则 apply_atoms 抛 unhandled_added_atom。
+add_atom_(carrier_free_used) :- !.
+
+% 守夜人站在闸门 / 正在驻守：这两种是它自己的状态，由 npc_v2 记录，
+% 世界快照每次重新算，这里不需要写回。
+add_atom_(warden_at_gate) :- !.
+add_atom_(warden_guarding) :- !.
+add_atom_(warden_not_guarding) :- !.
+add_atom_(thief_alive) :- !.
 
 add_atom_(Atom) :-
     throw(error(unhandled_added_atom(Atom), apply_atoms/2)).

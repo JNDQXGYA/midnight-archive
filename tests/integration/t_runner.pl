@@ -37,9 +37,12 @@ solvable_spec(spec('runner_solvable', 'midnight_archive_adversaries',
                      thief_at(vault),
                      warden_at(atrium),
                      core_at(atrium),
+                     core_on_floor,
                      phase_race,
                      exit_unsealed,
-                     carrier_unmarked
+                     thief_alive,
+                     warden_not_guarding,
+                     carrier_free
                    ],
                    [ thief_holds_core ])).
 
@@ -53,7 +56,9 @@ unsolvable_spec(spec('runner_unsolvable', 'midnight_archive_adversaries',
                        warden_at(atrium),
                        phase_race,
                        exit_unsealed,
-                       carrier_unmarked
+                       thief_alive,
+                       warden_not_guarding,
+                       carrier_free
                      ],
                      [ thief_holds_core ])).
 

@@ -41,28 +41,46 @@
 % ---------------------------------------------------------------------------
 
 preconditions(move_thief(From, To),
-              [ thief_at(From), link(From, To) ]).
+              [ thief_alive, thief_at(From), link(From, To) ]).
 
 preconditions(move_warden(From, To),
               [ warden_at(From), link(From, To) ]).
 
 preconditions(take_core(Loc),
-              [ phase_race, thief_at(Loc), core_at(Loc) ]).
+              [ phase_race, thief_alive, thief_at(Loc), core_at(Loc),
+                core_on_floor ]).
 
 preconditions(secure_core(Loc),
               [ phase_race, thief_at(Loc), thief_holds_core, vault_room(Loc) ]).
 
-preconditions(mark_carrier(Loc),
-              [ phase_recover, thief_at(Loc), player_at(Loc),
-                player_has_core, carrier_unmarked ]).
+% 缠人：与 npc_v2:note_player_command/1 的判定一一对应。
+% 「这一回合做了不移动的事」是回合内动作，STRIPS 表达不了，所以放在脚本层判；
+% domain 里表达的是「同室 + 持核 + 这一局还没缠过」。
+preconditions(grapple_player(Loc),
+              [ phase_recover, thief_alive, thief_at(Loc),
+                player_at(Loc), player_has_core, carrier_free ]).
 
-preconditions(capture_carrier(Loc),
+% 守夜人驻守闸门：星核还在地上（没人拿走）时才成立。
+preconditions(guard_gate(Loc),
+              [ core_on_floor, warden_at(Loc), exit(Loc) ]).
+
+% 击杀盗影后就地驻守。前置用 warden_not_guarding 而不是 (not ...)：
+% pyperplan 不接受前置里的 not，执行层跟着 domain 用成对原子。
+preconditions(guard_core,
+              [ thief_killed, core_on_floor, warden_not_guarding ]).
+
+% 击杀持核的玩家：同室 + 他拿着核，不需要任何前置标记。
+preconditions(kill_carrier(Loc),
               [ phase_recover, warden_at(Loc), player_at(Loc),
-                player_has_core, carrier_marked ]).
+                player_has_core ]).
+
+% 击杀持核的盗影：同室 + 它拿着核。
+preconditions(kill_thief(Loc),
+              [ thief_alive, thief_holds_core, thief_at(Loc), warden_at(Loc) ]).
 
 % effect(Action, Added, Deleted)
 % Deleted 的元素是 del(Atom) 或 del_all(Functor)，后者用于"状态机赋值"，
-% 例如标记从 carrier_unmarked 变成 carrier_marked 时要先把旧的删掉。
+% 例如 carrier_free 被用掉时要删掉、thief_weary 要覆盖旧的虚弱计时。
 % 这块必须和 adversary_domain.pddl 逐条对应，改动要同步。
 effect(move_thief(From, To),
        [ thief_at(To) ], [ del(thief_at(From)) ]).
@@ -71,23 +89,66 @@ effect(move_warden(From, To),
        [ warden_at(To) ], [ del(warden_at(From)) ]).
 
 effect(take_core(Loc),
-       [ thief_holds_core ], [ del(core_at(Loc)) ]).
+       [ thief_holds_core ], [ del(core_at(Loc)), del(core_on_floor) ]).
 
 effect(secure_core(_Loc),
        [ core_secured ], [ del(thief_holds_core) ]).
 
-effect(mark_carrier(_Loc),
-       [ carrier_marked ], [ del(carrier_unmarked) ]).
+effect(grapple_player(_Loc),
+       [ thief_weary ], [ del(carrier_free) ]).
 
-effect(capture_carrier(_Loc),
+% guard_gate 是「原地不动」，世界状态里没有它能改的东西：
+% warden_at_gate 由快照按「是否站在闸门」推导，warden_guarding 由脚本层维护。
+% 加一个空效果是为了让执行层认这个动作名（否则 apply_action 抛 no_effect_for）。
+effect(guard_gate(_Loc), [], []).
+
+effect(guard_core,
+       [ warden_guarding ], [ del(warden_not_guarding) ]).
+
+effect(kill_carrier(_Loc),
        [ captured, core_recovered ], [ del(player_has_core) ]).
 
-effect(capture_carrier(_),
-       [ core_recovered ], [ del_all(carrier) ]).
+effect(kill_thief(Loc),
+       [ thief_killed, core_at(Loc), core_on_floor ],
+       [ del(thief_holds_core), del(thief_alive) ]).
+
+% ---------------------------------------------------------------------------
+% 动作归属
+%
+%  两个对手各自求解，但 domain 是共用的 —— 规划器手里的动作没有「谁来做」
+%  的标记。于是守夜人为了达成 thief_killed，会把盗影自己移动过去凑同室
+%  （计划里出现一串 move_thief）。语法合法，语义是错的。
+%
+%  这里给每个动作标上执行者，执行与校验时按 agent 过滤，
+%  从根上杜绝「守夜人指挥盗影」这类串角色。
+% ---------------------------------------------------------------------------
+
+action_agent(move_thief(_, _), thief).
+action_agent(take_core(_), thief).
+action_agent(secure_core(_), thief).
+action_agent(grapple_player(_), thief).
+
+action_agent(move_warden(_, _), warden).
+action_agent(guard_gate(_), warden).
+action_agent(guard_core, warden).
+action_agent(kill_carrier(_), warden).
+action_agent(kill_thief(_), warden).
+
+%% action_owned_by(+Agent,+Action) is semidet.
+%  Agent = thief | warden | any（any 时不过滤，v1 的联合计划用）。
+action_owned_by(any, _) :- !.
+action_owned_by(Agent, Action) :-
+    action_agent(Action, Agent).
 
 % ---------------------------------------------------------------------------
 % 校验
 % ---------------------------------------------------------------------------
+
+%% legal_action(+Atoms,+Agent,+Action) is semidet.
+%  带执行者的版本：动作不属于该 Agent 时直接判非法。
+legal_action(Atoms, Agent, Action) :-
+    action_owned_by(Agent, Action),
+    legal_action(Atoms, Action).
 
 %% legal_action(+Atoms,+Action) is semidet.
 %  注意：这里不能用 forall/2。forall 内部建立的绑定不会传出来，
@@ -100,6 +161,15 @@ preconditions_hold_([], _).
 preconditions_hold_([P|Ps], Atoms) :-
     member(P, Atoms),
     preconditions_hold_(Ps, Atoms).
+
+%% missing_preconditions_for_(+Atoms,+Agent,+Action,-Missing) is det.
+%  带 agent 的诊断：动作不属于该执行者时，直接报 not_owned_by(Agent)，
+%  而不是「不缺任何原子」—— 后者会让日志看起来像世界状态出了问题。
+missing_preconditions_for_(_Atoms, Agent, Action, [not_owned_by(Agent)]) :-
+    \+ action_owned_by(Agent, Action),
+    !.
+missing_preconditions_for_(Atoms, _, Action, Missing) :-
+    missing_preconditions(Atoms, Action, Missing).
 
 %% missing_preconditions(+Atoms,+Action,-Missing) is det.
 %  诊断用：告诉调用方到底缺哪个原子。演示出问题时，这条日志能一眼分清
@@ -162,13 +232,15 @@ simulate_step_(Action, Atoms0, Atoms) :-
 adversary_turn(Atoms0, Options, Events, Atoms) :-
     opt_(version, Options, 0, Version),
     opt_(goal, Options, [], Goal),
+    opt_(agent, Options, any, Agent),
     goal_key_(Goal, Key),
     (   plan_cache_lookup(Version, Key, [Head|Tail]),
-        legal_action(Atoms0, Head)
+        legal_action(Atoms0, Agent, Head)
     ->  apply_action(Atoms0, Head, Atoms),
         plan_cache_store(Version, Key, Tail),
         Events = [enemy_action(Head)]
-    ;   (   plan_cache_lookup(Version, Key, [StaleHead|_])
+    ;   (   plan_cache_lookup(Version, Key, [StaleHead|_]),
+            \+ legal_action(Atoms0, Agent, StaleHead)
         ->  plan_cache_clear,
             Prefix = [invalid_action(StaleHead), replan(stale_plan)]
         ;   Prefix = []
@@ -177,10 +249,11 @@ adversary_turn(Atoms0, Options, Events, Atoms) :-
     ).
 
 replan_turn_(Atoms0, Options, Version, Key, Prefix, Events, Atoms) :-
+    opt_(agent, Options, any, Agent),
     solve_(Atoms0, Options, Outcome),
     (   Outcome = plan([Head|Tail])
     ->  (   retractall(last_planner_error_(_)),
-            legal_action(Atoms0, Head)
+            legal_action(Atoms0, Agent, Head)
         ->  apply_action(Atoms0, Head, Atoms),
             plan_cache_store(Version, Key, Tail),
             append(Prefix, [enemy_action(Head)], Events)

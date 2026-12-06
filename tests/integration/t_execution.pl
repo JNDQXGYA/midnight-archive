@@ -36,15 +36,20 @@ main :-
     (   F =:= 0 -> halt(0) ; halt(1) ).
 
 % 与 mock_domain.pddl 同构的世界：星核在中庭，盗影在库房，守夜人在档案室。
+% 与新版 domain 对齐：thief_alive / core_on_floor / carrier_free 是前置里的
+% 常客，缺了它们几乎所有动作都会判非法（真实快照里这三个一定存在）。
 base_atoms([ link(vault, archive),
              link(archive, atrium),
              player_at(entrance),
              thief_at(vault),
              warden_at(atrium),
              core_at(atrium),
+             core_on_floor,
              phase_race,
              exit_unsealed,
-             carrier_unmarked ]).
+             thief_alive,
+             warden_not_guarding,
+             carrier_free ]).
 
 test_validate :-
     base_atoms(Atoms),
@@ -52,7 +57,7 @@ test_validate :-
     check(\+ legal_action(Atoms, move_thief(vault,atrium)), 'illegal: no link vault->atrium'),
     check(\+ legal_action(Atoms, take_core(vault)), 'illegal: core is not in the vault'),
     check(\+ legal_action(Atoms, secure_core(vault)), 'illegal: thief holds no core yet'),
-    check(\+ legal_action(Atoms, capture_carrier(atrium)), 'illegal: carrier is not marked yet'),
+    check(\+ legal_action(Atoms, kill_carrier(atrium)), 'illegal: player holds no core'),
     check(( missing_preconditions(Atoms, take_core(vault), Missing),
             Missing == [core_at(vault)] ),
           'diagnostics: reports exactly the missing atom'),
@@ -70,15 +75,25 @@ test_apply :-
     check(( memberchk(thief_holds_core, Atoms2),
             \+ memberchk(core_at(atrium), Atoms2) ),
           'apply: take_core moves the core to the thief'),
-    apply_action(Atoms0, mark_carrier(atrium), Atoms3),
-    check(( memberchk(carrier_marked, Atoms3),
-            \+ memberchk(carrier_unmarked, Atoms3) ),
-          'apply: mark replaces the previous carrier status'),
-    apply_action(Atoms0, capture_carrier(atrium), Atoms4),
+    % 缠人：Player 持核且与盗影同室时可用，效果是把 carrier_free 用掉、
+    % 盗影变虚弱。player_has_core 要手动放进状态（真实世界由背包提供）。
+    AtomsP = [ player_has_core, phase_recover, player_at(atrium), thief_at(atrium)
+             | Atoms0 ],
+    apply_action(AtomsP, grapple_player(atrium), Atoms3),
+    check(( memberchk(thief_weary, Atoms3),
+            \+ memberchk(carrier_free, Atoms3) ),
+          'apply: grapple wears the thief and uses up carrier_free once'),
+    apply_action(AtomsP, kill_carrier(atrium), Atoms4),
     check(( memberchk(captured, Atoms4),
             memberchk(core_recovered, Atoms4),
             \+ memberchk(player_has_core, Atoms4) ),
-          'apply: capture takes the core and ends the run').
+          'apply: kill_carrier takes the core and ends the run'),
+    apply_action(AtomsP, kill_thief(atrium), Atoms5),
+    check(( memberchk(thief_killed, Atoms5),
+            memberchk(core_on_floor, Atoms5),
+            memberchk(core_at(atrium), Atoms5),
+            \+ memberchk(thief_alive, Atoms5) ),
+          'apply: kill_thief drops the core where the thief fell').
 
 test_simulate :-
     base_atoms(Atoms0),
