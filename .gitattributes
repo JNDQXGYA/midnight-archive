@@ -4,3 +4,8 @@
 *.md text eol=lf
 *.txt text eol=lf
 *.py text eol=lf
+
+# 提交物是二进制，禁止行尾转换（否则 checkout 后 PDF / ZIP 会被改坏）
+*.pdf binary
+*.zip binary
+*.png binary

@@ -267,12 +267,16 @@ api_reset(Request) :-
     reply_state(_{ ok: true, seed: Seed }).
 
 %% api_undo(+Request) is det.
-%  回退一步（演示用）。没有任何快照时原样返回当前状态，不报错 ——
-%  按钮那边已经按 canUndo 禁用了，这里多做一层保险。
+%  回退一步（演示用）。栈空时原样返回当前状态、不报错，但**不能**说「已回退一步」——
+%  按钮那边已经按 canUndo 禁用了，这是第二道保险，话说实了才不会让人以为退过了。
 api_undo(_Request) :-
-    catch(history:undo, Error,
-          ( print_message(error, Error), true )),
-    reply_state(_{ ok: true, output: '已回退一步。' }).
+    (   catch(history:can_undo, _, fail)
+    ->  catch(history:undo, Error,
+              ( print_message(error, Error), true )),
+        Message = '已回退一步。'
+    ;   Message = '已经是最早的一步，没有可回退的了。'
+    ),
+    reply_state(_{ ok: true, output: Message }).
 
 % ---------------------------------------------------------------------------
 % 状态序列化

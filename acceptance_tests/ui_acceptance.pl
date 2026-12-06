@@ -205,7 +205,8 @@ checks([
       contains(S, '已不合法'),
       contains(S, '重新规划'),
       contains(S, '确定性回退'),
-      contains(S, '按兵不动'),
+      % v3.2 删掉了「对手本回合按兵不动：」这个前缀，wait_text/2 只留原因本身。
+      contains(S, '当前没有合法动作'),
       contains(S, '灯芯噼啪响了一声') ),
 
 'unknown event is not swallowed'-

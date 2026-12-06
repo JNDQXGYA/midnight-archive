@@ -19,7 +19,7 @@ if (-not (Get-Command $swipl -ErrorAction SilentlyContinue)) {
     exit 2
 }
 
-$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game', 't_playthrough')
+$suites = @('t_bridge', 't_runner', 't_execution', 't_domain', 't_game', 't_playthrough', 't_v2')
 $failed = @()
 $envErrors = @()
 
@@ -29,7 +29,8 @@ foreach ($s in $suites) {
     Write-Host ("=" * 60) -ForegroundColor DarkGray
     Write-Host " $s" -ForegroundColor Cyan
     Write-Host ("=" * 60) -ForegroundColor DarkGray
-    $goal = if ($s -eq 't_playthrough') { 'run_tests, halt' } else { 'main, halt' }
+    # t_playthrough 与 t_v2 是 PLUnit 用例，入口是 run_tests；其余套件自带 main/0。
+    $goal = if ($s -in @('t_playthrough', 't_v2')) { 'run_tests, halt' } else { 'main, halt' }
     & $swipl -q -g $goal $file
     $code = $LASTEXITCODE
     if ($code -eq 2) { $envErrors += $s }
