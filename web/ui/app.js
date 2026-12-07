@@ -22,6 +22,201 @@ const el = (tag, attrs = {}, text) => {
 let state = null;
 
 /* ------------------------------------------------------------------ */
+/* 语言                                                                */
+/* ------------------------------------------------------------------ */
+
+/* 分工：
+ *   界面外壳（按钮、字段名、图例、结局卡）的文字在这张表里，跟着前端走；
+ *   游戏内的叙事文本（房间描述、事件、规则页）由后端 content / content_en
+ *   两个模块给出，切换语言只要 POST /api/lang。
+ * 为什么不把所有文字都塞进这里：叙事文本有几百条，且和规则判定绑在一起，
+ * 搬到 JS 之后一旦改了 Prolog 的措辞就会两头不一致。
+ *
+ * 缺某个 key 时回退中文，再缺就原样显示 key —— 界面上宁可留个英文标签，
+ * 也不要出现 undefined。 */
+const STRINGS = {
+  zh: {
+    docTitle: '星烛档案馆：午夜失窃',
+    h1: '星烛档案馆',
+    sub: '取回天文台的星核，打开撤离闸门并逃出去。',
+    undo: '回退',
+    restart: '再来一局',
+    rules_btn: '查看规则',
+    lang_btn: 'English',
+    legend_you: '你',
+    legend_thief: '盗影',
+    legend_warden: '守夜人',
+    legend_ground: '地上的物品',
+    legend_key: '钥匙',
+    legend_hint: '点击相邻房间即可移动',
+    panel_log: '记录',
+    cmd_placeholder: '输入命令，例如 go n / take brass_key / unlock / escape / wait',
+    submit: '执行',
+    rules_title: '玩法规则',
+    rules_sub: '玩家目标、两个对手的行为，以及道具的用法。',
+    rules_loading: '载入中…',
+    rules_error: '规则加载失败：',
+    rules_backend_down: '（后端是否在运行？）',
+    status: '状态',
+    f_room: '位置',
+    f_phase: '阶段',
+    f_turn: '回合',
+    f_gate: '闸门',
+    f_mark: '标记',
+    f_pack: '背包',
+    f_ground: '地上',
+    f_adv: '对手',
+    f_warn: '预警',
+    f_status: '局面',
+    f_seed: '种子',
+    draft_warn: '下回合有穿堂风',
+    empty: '空',
+    sep: '、',
+    you: '你',
+    down: '（倒下）',
+    core: '星核',
+    key: '钥匙',
+    echo_use: '引动残响',
+    pick: '拾取',
+    look: '查看',
+    wait: '等待',
+    use_oil: '用灯油',
+    use_charm: '用护符',
+    unlock: '开锁',
+    escape: '撤离',
+    ending_win: '你跨出了档案馆',
+    ending_lose: '失败',
+    ending_win_detail: '共 {turn} 回合，剩余灯火 {lantern}',
+    ending_over: '游戏结束',
+    new_game: '（新的一局开始）',
+    seed_line: '种子 {seed} · {map}',
+    undo_log: '（已回退一步，记录从这里重新开始）',
+    draft_incoming: '◤ 下一回合有穿堂风；灯火将再降 1 点。',
+    draft_over: '（穿堂风已过。）',
+    connected: '（已连接。用下方按钮或输入命令开始。）',
+    conn_fail: '无法连接后端：',
+    lang_switched: '（已切换为中文。）'
+  },
+  en: {
+    docTitle: 'The Star-Candle Archive: A Midnight Theft',
+    h1: 'The Star-Candle Archive',
+    sub: 'Take the star core from the observatory, open the evacuation gate, and get out.',
+    undo: 'Undo',
+    restart: 'New run',
+    rules_btn: 'Rules',
+    lang_btn: '中文',
+    legend_you: 'You',
+    legend_thief: 'Thief',
+    legend_warden: 'Warden',
+    legend_ground: 'Items on the floor',
+    legend_key: 'Key',
+    legend_hint: 'Click an adjacent room to move',
+    panel_log: 'Log',
+    cmd_placeholder: 'Type a command, e.g. go n / take brass_key / unlock / escape / wait',
+    submit: 'Run',
+    rules_title: 'Rules',
+    rules_sub: 'Your objective, how the two opponents behave, and what each item does.',
+    rules_loading: 'Loading...',
+    rules_error: 'Could not load the rules: ',
+    rules_backend_down: ' (is the backend running?)',
+    status: 'Status',
+    f_room: 'Room',
+    f_phase: 'Phase',
+    f_turn: 'Round',
+    f_gate: 'Gate',
+    f_mark: 'Mark',
+    f_pack: 'Pack',
+    f_ground: 'Floor',
+    f_adv: 'Opponents',
+    f_warn: 'Warning',
+    f_status: 'Outcome',
+    f_seed: 'Seed',
+    draft_warn: 'A draught comes next round',
+    empty: 'empty',
+    sep: ', ',
+    you: 'You',
+    down: ' (down)',
+    core: 'Star Core',
+    key: 'Key',
+    echo_use: 'Invoke echo',
+    pick: 'Take ',
+    look: 'Look',
+    wait: 'Wait',
+    use_oil: 'Use oil',
+    use_charm: 'Use charm',
+    unlock: 'Unlock',
+    escape: 'Escape',
+    ending_win: 'You stepped out of the archive',
+    ending_lose: 'Defeat',
+    ending_win_detail: '{turn} rounds, {lantern} lantern points left',
+    ending_over: 'Game over',
+    new_game: '(a new run begins)',
+    seed_line: 'seed {seed} · {map}',
+    undo_log: '(stepped back one move; the log restarts here)',
+    draft_incoming: '◤ A draught comes next round; the lantern will drop another point.',
+    draft_over: '(the draught has passed.)',
+    connected: '(connected. Use the buttons below, or type a command.)',
+    conn_fail: 'Cannot reach the backend: ',
+    lang_switched: '(switched to English.)'
+  }
+};
+
+/* 语言按钮上写的是「点下去会切到哪种语言」，不是当前语言：
+ * 英文界面显示「中文」，中文界面显示「English」—— 写死 EN 等于什么都没说。 */
+let lang = 'en';
+
+/* 切语言时往日志里写的那一行：「已切换为中文」/「switched to English」。
+ * 不能复用 lang_switched 一个 key：切过去之后语言已经变了，同一个 key
+ * 会打出「switched to English」这种和事实相反的句子。 */
+function switchedNotice(next) {
+  return next === 'en' ? STRINGS.en.lang_switched : STRINGS.zh.lang_switched;
+}
+
+function t(key, vars) {
+  const table = STRINGS[lang] || STRINGS.zh;
+  let s = table[key];
+  if (s == null) s = STRINGS.zh[key];
+  if (s == null) return key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.split('{' + k + '}').join(v);
+  return s;
+}
+
+/* index.html 里带 data-i18n 的节点按 key 换文本；data-i18n-placeholder 换占位符。
+ * 只替换文本节点，不碰 innerHTML —— 这些位置本来就只有纯文本。 */
+function applyStaticText() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = t('docTitle');
+  for (const node of document.querySelectorAll('[data-i18n]')) {
+    node.textContent = t(node.dataset.i18n);
+  }
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) {
+    node.placeholder = t(node.dataset.i18nPlaceholder);
+  }
+}
+
+/* 切换语言：后端改状态并回一张新快照，前端据此重绘。
+ * rulesCache 必须清掉 —— 规则文字是后端按语言给的，不清会继续显示旧语言。 */
+async function switchLang() {
+  const next = lang === 'zh' ? 'en' : 'zh';
+  try {
+    const data = await api('/api/lang', { lang: next });
+    // 后端拒绝（理论上不会发生，按钮只会送 zh/en）时不要把界面当地已经切了
+    if (!data.ok) {
+      addLog(data.output || t('conn_fail'), 'bad');
+      return;
+    }
+    rulesCache = null;
+    clearLog();
+    if (data.state) await applyState(data.state);
+    // 用 next 而不是当前的 t()：applyState 之后 lang 已经是新的了
+    addLog(switchedNotice(next), 'meta');
+    if (!$('rules-modal').hidden) renderRules();
+  } catch (e) {
+    addLog(t('conn_fail') + e.message, 'bad');
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 通信                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -51,7 +246,8 @@ function stripAsciiMap(text) {
   for (const line of text.split('\n')) {
     if (!inMap && /^\s*\+\-{5,}\+/.test(line)) { inMap = true; continue; }
     if (inMap) {
-      if (/@\s*=\s*你/.test(line)) inMap = false;
+      // 地图块以图例行收尾；中英两种界面都要认得，否则英文模式下会漏剥
+      if (/@\s*=\s*(你|you)/i.test(line)) inMap = false;
       continue;
     }
     out.push(line);
@@ -128,24 +324,24 @@ function renderMap() {
 
     // 房间底部的标记行：玩家 / 对手 / 物品
     const marks = [];
-    if (here) marks.push({ color: 'var(--player)', label: '你' });
+    if (here) marks.push({ color: 'var(--player)', label: t('you') });
     for (const adv of state.adversaries) {
       if (adv.room === r.id) {
         // 盗影出局后不再行动，地图上把它画成一个灰点，和活着的对手区分开
         marks.push({
           color: adv.dead ? 'var(--dead)' : (adv.id === 'thief' ? 'var(--thief)' : 'var(--warden)'),
-          label: adv.dead ? adv.title + '（倒下）' : adv.title,
+          label: adv.dead ? adv.title + t('down') : adv.title,
           dead: !!adv.dead
         });
       }
     }
     // 星核在被拾走之前，全图都能看到它在哪个房间
     if (state.coreRoom === r.id) {
-      marks.push({ color: 'var(--core)', label: '星核', core: true });
+      marks.push({ color: 'var(--core)', label: t('core'), core: true });
     }
-    // 黄铜钥匙同样全程可见 —— 它和星核是胜利必需的两件东西
+    // 钥匙同样全程可见 —— 它和星核是胜利必需的两件东西
     if (state.keyRoom === r.id) {
-      marks.push({ color: 'var(--key)', label: '钥匙', core: true });
+      marks.push({ color: 'var(--key)', label: t('key'), core: true });
     }
     if (here) {
       for (const item of state.ground) {
@@ -198,6 +394,7 @@ function renderMap() {
 
 function renderStatus() {
   const s = state;
+  const sep = t('sep');
 
   // 灯火条
   const cells = [];
@@ -208,40 +405,40 @@ function renderStatus() {
   }
 
   const inv = s.inventory.length
-    ? s.inventory.map(i => i.title).join('、')
-    : '空';
+    ? s.inventory.map(i => i.title).join(sep)
+    : t('empty');
 
   const ground = s.ground.length
-    ? s.ground.map(i => i.title).join('、')
-    : '空';
+    ? s.ground.map(i => i.title).join(sep)
+    : t('empty');
 
   const advs = s.adversaries
-    .map(a => `${a.title}${a.dead ? '（倒下）' : ''} ${a.roomTitle}`)
+    .map(a => `${a.title}${a.dead ? t('down') : ''} ${a.roomTitle}`)
     .join(' · ');
 
   const carrierWarn = s.carrier === 'marked' ? ' warn' : '';
   const statusCls = s.status === 'won' ? ' good' : (s.status === 'lost' ? ' warn' : '');
 
   $('status').innerHTML = `
-    <div class="panel-title">状态</div>
+    <div class="panel-title">${t('status')}</div>
     <div class="lantern">
       <div class="bar">${cells.join('')}</div>
       <div class="num">${s.lantern} / ${s.lanternMax}</div>
     </div>
     <div class="fields">
-      <div class="field"><span class="k">位置</span><span class="v">${s.roomTitle}</span></div>
-      <div class="field"><span class="k">阶段</span><span class="v">${s.phaseTitle}</span></div>
-      <div class="field"><span class="k">回合</span><span class="v">${s.turn}</span></div>
-      <div class="field"><span class="k">闸门</span><span class="v">${s.gateTitle}</span></div>
-      <div class="field"><span class="k">标记</span><span class="v${carrierWarn}">${s.carrierTitle}</span></div>
-      <div class="field"><span class="k">背包</span><span class="v">${inv} · ${s.weight}/${s.capacity}</span></div>
-      <div class="field"><span class="k">地上</span><span class="v">${ground}</span></div>
-      <div class="field"><span class="k">对手</span><span class="v">${advs}</span></div>
+      <div class="field"><span class="k">${t('f_room')}</span><span class="v">${s.roomTitle}</span></div>
+      <div class="field"><span class="k">${t('f_phase')}</span><span class="v">${s.phaseTitle}</span></div>
+      <div class="field"><span class="k">${t('f_turn')}</span><span class="v">${s.turn}</span></div>
+      <div class="field"><span class="k">${t('f_gate')}</span><span class="v">${s.gateTitle}</span></div>
+      <div class="field"><span class="k">${t('f_mark')}</span><span class="v${carrierWarn}">${s.carrierTitle}</span></div>
+      <div class="field"><span class="k">${t('f_pack')}</span><span class="v">${inv} · ${s.weight}/${s.capacity}</span></div>
+      <div class="field"><span class="k">${t('f_ground')}</span><span class="v">${ground}</span></div>
+      <div class="field"><span class="k">${t('f_adv')}</span><span class="v">${advs}</span></div>
       ${s.draftIncoming
-        ? '<div class="field"><span class="k">预警</span><span class="v warn">下回合有穿堂风</span></div>'
+        ? `<div class="field"><span class="k">${t('f_warn')}</span><span class="v warn">${t('draft_warn')}</span></div>`
         : ''}
-      <div class="field"><span class="k">局面</span><span class="v${statusCls}">${s.statusTitle}</span></div>
-      <div class="field"><span class="k">种子</span><span class="v" style="color:#6b7280;font-size:12px">${s.seed} · ${s.map}</span></div>
+      <div class="field"><span class="k">${t('f_status')}</span><span class="v${statusCls}">${s.statusTitle}</span></div>
+      <div class="field"><span class="k">${t('f_seed')}</span><span class="v" style="color:#6b7280;font-size:12px">${s.seed} · ${s.map}</span></div>
     </div>
   `;
 }
@@ -271,19 +468,19 @@ function renderQuick() {
   // 地上物品一键拾取；星核残响是即用道具，站在旁边直接引动，不进背包
   for (const item of state.ground) {
     if (item.id === 'core_echo') {
-      add('引动残响', 'use core_echo', 'pick');
+      add(t('echo_use'), 'use core_echo', 'pick');
     } else {
-      add(`拾取${item.title}`, `take ${item.id}`, 'pick');
+      add(`${t('pick')}${item.title}`, `take ${item.id}`, 'pick');
     }
   }
 
-  add('查看', 'look');
-  add('等待', 'wait');
+  add(t('look'), 'look');
+  add(t('wait'), 'wait');
 
-  if (state.inventory.some(i => i.id === 'lamp_oil')) add('用灯油', 'use lamp_oil');
-  if (state.inventory.some(i => i.id === 'ward_charm')) add('用护符', 'use ward_charm');
-  if (state.inventory.some(i => i.id === 'brass_key')) add('开锁', 'unlock');
-  if (state.room === 'gatehouse') add('撤离', 'escape');
+  if (state.inventory.some(i => i.id === 'lamp_oil')) add(t('use_oil'), 'use lamp_oil');
+  if (state.inventory.some(i => i.id === 'ward_charm')) add(t('use_charm'), 'use ward_charm');
+  if (state.inventory.some(i => i.id === 'brass_key')) add(t('unlock'), 'unlock');
+  if (state.room === 'gatehouse') add(t('escape'), 'escape');
 }
 
 /* ------------------------------------------------------------------ */
@@ -300,14 +497,14 @@ function checkEnding() {
   wrap.className = 'ending ' + (win ? 'win' : 'lose');
 
   const detail = win
-    ? `共 ${state.turn} 回合，剩余灯火 ${state.lantern}`
-    : (state.loss ? state.loss.title : '游戏结束');
+    ? t('ending_win_detail', { turn: state.turn, lantern: state.lantern })
+    : (state.loss ? state.loss.title : t('ending_over'));
 
   wrap.innerHTML = `
     <div class="card">
-      <h2>${win ? '你跨出了档案馆' : '失败'}</h2>
+      <h2>${win ? t('ending_win') : t('ending_lose')}</h2>
       <p>${detail}</p>
-      <button id="again">再来一局</button>
+      <button id="again">${t('restart')}</button>
     </div>
   `;
   document.body.appendChild(wrap);
@@ -327,12 +524,12 @@ async function renderRules() {
   const body = $('rules-body');
 
   if (!rulesCache) {
-    body.innerHTML = '<div class="rules-loading">载入中…</div>';
+    body.innerHTML = `<div class="rules-loading">${t('rules_loading')}</div>`;
     try {
       const data = await api('/api/rules');
       rulesCache = data.sections || [];
     } catch (e) {
-      body.innerHTML = `<div class="rules-loading">规则加载失败：${e.message}（后端是否在运行？）</div>`;
+      body.innerHTML = `<div class="rules-loading">${t('rules_error')}${e.message}${t('rules_backend_down')}</div>`;
       return;
     }
   }
@@ -381,11 +578,12 @@ function bindRules() {
   });
 }
 
-/* 页头两个演示按钮：回退 / 再来一局。
+/* 页头按钮：回退 / 再来一局 / 切换语言。
  * 回退的可用性完全由后端给（state.canUndo），前端不自己猜有没有历史。 */
 function bindHeaderActions() {
   $('undo-btn').onclick = undoStep;
   $('restart-btn').onclick = resetGame;
+  $('lang-btn').onclick = switchLang;
 }
 
 /* ------------------------------------------------------------------ */
@@ -394,6 +592,9 @@ function bindHeaderActions() {
 
 async function applyState(next) {
   state = next;
+  // 语言以后端为准：页面刷新、切语言、重开一局都走这里，前端不另存一份
+  if (next && next.lang) lang = next.lang;
+  applyStaticText();
   renderMap();
   renderStatus();
   renderQuick();
@@ -412,8 +613,8 @@ async function resetGame() {
   clearLog();
   draftAnnounced = false;
   const data = await api('/api/reset', {});
-  addLog('（新的一局开始）');
-  if (data.state) addLog(`种子 ${data.state.seed} · ${data.state.map}`, 'meta');
+  addLog(t('new_game'));
+  if (data.state) addLog(t('seed_line', { seed: data.state.seed, map: data.state.map }), 'meta');
   await applyState(data.state);
 }
 
@@ -427,7 +628,7 @@ async function undoStep() {
   const data = await api('/api/undo', {});
   clearLog();
   draftAnnounced = false;
-  addLog('（已回退一步，记录从这里重新开始）', 'meta');
+  addLog(t('undo_log'), 'meta');
   if (data.state) await applyState(data.state);
 }
 
@@ -443,24 +644,31 @@ async function runCommand(cmd) {
 /**
  * 把后端返回的一段输出写进记录，逐行判断是否该高亮。
  *
- * 约定：含 ◤ 的行是「需要你立刻知道的事」——被缠住、盗影被震住。
- * 这些不在 Prolog 侧染色（后端不该管显示），而是打一个可见的标记字符，
- * 由前端负责样式。
+ * 约定：行内带标记字符 = 「需要你立刻知道的事」。
+ *   ◤  中文：被缠住、盗影被震住、引动残响、穿堂风
+ *   !  英文：同上（ASCII 感叹号，渲染时会被剥掉，玩家只看到橙色正文）
+ * 后端不打样式、只打标记，颜色由 CSS 决定。
  *
- * 注意判定用的是「包含」而不是「以…开头」：终端输出里 ◤ 前面还有事件前缀
- * （`  × ◤ 盗影被震住…`），按行首匹配会永远不成立 —— 之前那版就是这么失效的。
- * 标记字符本身会在渲染时去掉，玩家看不到它。
+ * 三个坑，改这段之前先看一眼：
+ *   1. 判定必须用「包含」而不是「以…开头」：终端输出里标记前面还有事件前缀
+ *      （`  × ◤ 盗影被震住…`），按行首匹配永远不成立。
+ *   2. 英文标记一开始写的是 `<<`，而 `format/2` 的 `~w` 里 `<` 不特殊，
+ *      真正的问题是它和 HTML 转义/正则都不友好，改成 `!`。
+ *   3. 剥标记的正则要和判定同源，不能判定认 `!` 而剥的时候漏掉 ——
+ *      否则日志里会留下一个孤零零的感叹号。
  */
+const HILITE_MARKERS = ['◤', '!'];
+
 function addOutput(text) {
   const cleaned = stripAsciiMap(text);
   if (!cleaned) return;
   for (const line of cleaned.split('\n')) {
     if (!line.trim()) continue;
-    if (line.includes('◤')) {
+    if (HILITE_MARKERS.some(m => line.includes(m))) {
       // 去掉事件前缀（× 或 ·）与标记字符，只留下正文
       const body = line
         .replace(/^\s*[×·›]\s*/, '')
-        .replace(/^\s*◤\s*/, '')
+        .replace(/^\s*(?:◤|!)\s*/, '')
         .trim();
       addLog(body, 'alert');
     } else {
@@ -481,10 +689,13 @@ function announceDraft() {
   if (!state) return;
   const incoming = !!state.draftIncoming;
 
+  // 穿堂风走自己的红色样式（.entry.draft），比 alert 的橙色更重，
+  // 所以这里用 'draft' 而不是 'alert'；文案里那个 ◤ 只是终端侧的同款记号，
+  // addLog 直接塞 textContent，不经过 addOutput，所以不会被剥掉。
   if (incoming && !draftAnnounced) {
-    addLog('◤ 下一回合有穿堂风；灯火将再降 1 点。', 'draft');
+    addLog(t('draft_incoming'), 'draft');
   } else if (!incoming && draftAnnounced) {
-    addLog('（穿堂风已过。）', 'draft-over');
+    addLog(t('draft_over'), 'draft-over');
   }
   draftAnnounced = incoming;
 }
@@ -527,11 +738,12 @@ function bindForm() {
   bindForm();
   bindRules();
   bindHeaderActions();
+  applyStaticText();   // 先按默认语言铺一遍，别等 /api/state 回来才有字
   try {
     const data = await api('/api/state');
-    addLog('（已连接。用下方按钮或输入命令开始。）');
     await applyState(data.state);
+    addLog(t('connected'));
   } catch (e) {
-    addLog('无法连接后端：' + e.message, 'bad');
+    addLog(t('conn_fail') + e.message, 'bad');
   }
 })();

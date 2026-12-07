@@ -305,7 +305,8 @@ dispatch_(instructions) :- !, instructions.
 dispatch_(rules) :- !, rules.
 dispatch_(unknown(Words)) :-
     !,
-    format("无法识别命令：~w。输入 instructions 查看帮助。~n", [Words]).
+    msg_(unknown_cmd, Pattern),
+    format(Pattern, [Words]).
 dispatch_(Command) :-
     (   memberchk(Command, [go(_), take(_), drop(_), use(_), unlock,
                             escape, wait])
@@ -316,8 +317,28 @@ dispatch_(Command) :-
             (   Command = go(_) -> ui:show_move ; look )
         ;   true
         )
-    ;   format("无法识别命令：~q。~n", [Command])
+    ;   msg_(unknown_command, Pattern),
+        format(Pattern, [Command])
     ).
+
+%% msg_(+Key, -Pattern) is det.
+%  界面外壳的几句话。剧情文本在 content / content_en，这里只管
+%  「命令没执行」「这一回合的结算行」这类排版提示 —— 它们不属于故事。
+%  分派规则与 content.pl 一致：英文子句在前并 cut，lang 不是 en 就落回中文。
+msg_(Key, Pattern) :- content:lang(en), !, msg_en_(Key, Pattern).
+msg_(Key, Pattern) :- msg_zh_(Key, Pattern).
+
+msg_zh_(unknown_cmd,      '无法识别命令：~w。输入 instructions 查看帮助。~n').
+msg_zh_(unknown_command,  '无法识别命令：~q。~n').
+msg_zh_(rejected_prefix,  '  动作未执行（不消耗回合）：~w。~n').
+msg_zh_(turn_line,        '~n  [回合 ~w · 灯火 ~w]~n').
+
+msg_en_(unknown_cmd,      'Unrecognised command: ~w. Type instructions for the command list.~n').
+msg_en_(unknown_command,  'Unrecognised command: ~q.~n').
+% 英文这句末尾不补句号：reject_text_en 自己已经带了句号，
+% 两边都加会打出「here..」这种双句号。
+msg_en_(rejected_prefix,  '  Action not taken (no round spent): ~w~n').
+msg_en_(turn_line,        '~n  [round ~w · lantern ~w]~n').
 
 print_outcome_(rejected(Reason)) :-
     !,
@@ -325,13 +346,15 @@ print_outcome_(rejected(Reason)) :-
     ->  true
     ;   format(atom(Text), '~w', [Reason])
     ),
-    format("  动作未执行（不消耗回合）：~w。~n", [Text]).
+    msg_(rejected_prefix, Pattern),
+    format(Pattern, [Text]).
 print_outcome_(completed(PlayerEvents, EnemyEvents)) :-
     ui:show_player_events(PlayerEvents),
     ui:show_events(EnemyEvents),
     turn(Turn),
     lantern_energy(Energy),
-    format("~n  [回合 ~w · 灯火 ~w]~n", [Turn, Energy]).
+    msg_(turn_line, Pattern),
+    format(Pattern, [Turn, Energy]).
 
 % ---------------------------------------------------------------------------
 % 文本界面：实现全部委托给 ui.pl（负责人：丁）

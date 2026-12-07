@@ -360,9 +360,13 @@ test(v2_tangled_round_swallows_item_use_too) :-
     % 道具没被消耗、灯火没回复（只有回合本身的 1 点自然消耗）
     assertion(game_state:inventory([lamp_oil])),
     assertion(game_state:lantern_energy(4)),
-    % 文案必须说明道具也用不上，否则玩家会误以为能吃
+    % 文案必须说明道具也用不上，否则玩家会误以为能吃。
+    % 默认语言已改成英文，这条断言要显式切中文 —— 断的是中文文案本身，
+    % 不是「默认恰好是中文」这件事。
+    content:set_lang(zh),
     content:player_event_text(tangled(use(lamp_oil)), Text),
     assertion(sub_atom(Text, _, _, _, '道具也没能用上')),
+    content:set_lang(en),
     !.
 
 % ---------------------------------------------------------------------------

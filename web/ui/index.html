@@ -1,43 +1,46 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>星烛档案馆：午夜失窃</title>
-  <link rel="stylesheet" href="style.css?v=17">
+  <title>The Star-Candle Archive: A Midnight Theft</title>
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
+  <!-- 带 data-i18n 的元素由 app.js:applyStaticText() 按当前语言整段替换。
+       这里写英文只是没有 JS 时的兜底（默认语言是英文），唯一的数据源在 app.js 的 STRINGS 表。 -->
   <div class="app">
 
     <header>
       <div class="head-text">
-        <h1>星烛档案馆</h1>
-        <p class="sub">取回天文台的星核，打开撤离闸门并逃出去。</p>
+        <h1 data-i18n="h1">The Star-Candle Archive</h1>
+        <p class="sub" data-i18n="sub">Take the star core from the observatory, open the evacuation gate, and get out.</p>
       </div>
       <div class="head-actions">
-        <button id="undo-btn" class="ghost-btn" type="button" disabled>回退</button>
-        <button id="restart-btn" class="ghost-btn" type="button">再来一局</button>
-        <button id="rules-btn" class="rules-btn" type="button">查看规则</button>
+        <button id="undo-btn" class="ghost-btn" type="button" data-i18n="undo" disabled>Undo</button>
+        <button id="restart-btn" class="ghost-btn" type="button" data-i18n="restart">New run</button>
+        <button id="rules-btn" class="rules-btn" type="button" data-i18n="rules_btn">Rules</button>
+        <button id="lang-btn" class="ghost-btn" type="button" title="切换语言 / Switch language">English</button>
       </div>
     </header>
 
     <main>
       <section class="map-panel">
-        <svg id="map" viewBox="0 0 940 340" role="img" aria-label="档案馆平面图"></svg>
+        <svg id="map" viewBox="0 0 940 340" role="img" aria-label="Archive floor plan"></svg>
         <div class="legend">
-          <span><i style="background:var(--player)"></i>你</span>
-          <span><i style="background:var(--thief)"></i>盗影</span>
-          <span><i style="background:var(--warden)"></i>守夜人</span>
-          <span><i style="background:var(--core)"></i>地上的物品</span>
-          <span><i style="background:var(--key)"></i>黄铜钥匙</span>
-          <span>点击相邻房间即可移动</span>
+          <span><i style="background:var(--player)"></i><b data-i18n="legend_you">You</b></span>
+          <span><i style="background:var(--thief)"></i><b data-i18n="legend_thief">Thief</b></span>
+          <span><i style="background:var(--warden)"></i><b data-i18n="legend_warden">Warden</b></span>
+          <span><i style="background:var(--core)"></i><b data-i18n="legend_ground">Items on the floor</b></span>
+          <span><i style="background:var(--key)"></i><b data-i18n="legend_key">Key</b></span>
+          <span data-i18n="legend_hint">Click an adjacent room to move</span>
         </div>
       </section>
 
       <aside class="side">
         <div class="status" id="status"></div>
         <div class="log">
-          <div class="panel-title">记录</div>
+          <div class="panel-title" data-i18n="panel_log">Log</div>
           <div class="log-body" id="log-body"></div>
         </div>
       </aside>
@@ -46,8 +49,9 @@
     <footer>
       <div class="quick" id="quick"></div>
       <form id="cmd-form" autocomplete="off">
-        <input id="cmd" placeholder="输入命令，例如 go n / take brass_key / unlock / escape / wait">
-        <button type="submit">执行</button>
+        <input id="cmd" data-i18n-placeholder="cmd_placeholder"
+               placeholder="Type a command, e.g. go n / take brass_key / unlock / escape / wait">
+        <button type="submit" data-i18n="submit">Run</button>
       </form>
     </footer>
 
@@ -58,17 +62,17 @@
     <div class="rules-sheet" role="dialog" aria-modal="true" aria-labelledby="rules-title">
       <div class="rules-head">
         <div>
-          <h2 id="rules-title">玩法规则</h2>
-          <p class="rules-sub">玩家目标、两个对手的行为，以及道具的用法。</p>
+          <h2 id="rules-title" data-i18n="rules_title">Rules</h2>
+          <p class="rules-sub" data-i18n="rules_sub">Your objective, how the two opponents behave, and what each item does.</p>
         </div>
-        <button id="rules-close" class="rules-close" type="button" aria-label="关闭">×</button>
+        <button id="rules-close" class="rules-close" type="button" aria-label="Close">×</button>
       </div>
       <div class="rules-body" id="rules-body">
-        <div class="rules-loading">载入中…</div>
+        <div class="rules-loading" data-i18n="rules_loading">Loading...</div>
       </div>
     </div>
   </div>
 
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>

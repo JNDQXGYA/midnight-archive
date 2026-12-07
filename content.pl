@@ -36,19 +36,63 @@
           , command/4
           , command_group/2
           , rule_section/4
+          , lang/1
+          , set_lang/1
           ]).
+
+:- use_module(content_en).
+
+% ---------------------------------------------------------------------------
+% 语言
+%
+%   默认中文，英文文案全在 content_en.pl。每个「给人看的」谓词前面都有一行
+%   英文覆盖子句，形如
+%
+%       room_title(R, T) :- lang(en), !, content_en:room_title_en(R, T).
+%
+%   靠的是子句顺序：lang(en) 成立就 cut 掉中文子句；不成立时 cut 不生效，
+%   自然落回下面原有的中文事实/规则 —— 中文那一大段一行都没改。
+%
+%   用 cut 而不是 if-then-else：中文侧很多谓词有十几条并列子句，套一层 if
+%   会把整段缩进一格，反而更难读。
+%
+%   英文侧必须写全兜底子句：这里的 cut 一旦生效，就回不到中文子句了，
+%   英文谓词失败等于整个谓词失败（见 content_en.pl 的说明）。
+% ---------------------------------------------------------------------------
+
+:- dynamic lang_/1.
+
+% 默认英文：网页给的是国际化的演示，一进来就是英文版；点右上角切中文。
+% 中文侧的事实一行都没改，只是默认走哪个分支变了。
+lang_(en).
+
+lang(L) :- lang_(L).
+
+set_lang(L) :-
+    (   ( L == zh ; L == en )
+    ->  retractall(lang_(_)),
+        assertz(lang_(L))
+    ;   throw(error(domain_error(ui_language, L), set_lang/1))
+    ).
+
 
 % ---------------------------------------------------------------------------
 % 标题与开场
 % ---------------------------------------------------------------------------
 
+game_title(P1) :- lang(en), !, content_en:game_title_en(P1).
+
 game_title('星烛档案馆：午夜失窃').
+
+game_subtitle(P1) :- lang(en), !, content_en:game_subtitle_en(P1).
 
 game_subtitle('取回天文台的星核，打开撤离闸门并逃出去。').
 
 % ---------------------------------------------------------------------------
 % 房间（7 个，与 world:room/1 一一对应）
 % ---------------------------------------------------------------------------
+
+room_title(P1, P2) :- lang(en), !, content_en:room_title_en(P1, P2).
 
 room_title(vault,       '库房').
 room_title(archive,     '档案室').
@@ -60,6 +104,8 @@ room_title(gatehouse,   '闸门').
 % v2 新增的两间（原「北长廊 / 南长廊」，现为展览馆与画室）
 room_title(gallery_north, '展览馆').
 room_title(gallery_south, '画室').
+
+room_desc(P1, P2) :- lang(en), !, content_en:room_desc_en(P1, P2).
 
 room_desc(entrance,
     '月光下的门槛。门房的灯还亮着，人却不在。').
@@ -86,6 +132,8 @@ room_desc(gallery_south,
 %   v2 六张九房间图是 reset_game(v2_random) 会抽到的那几张：
 %   全格网 / 回廊是九宫格；阶梯 / 天井 / 翼廊 / 凸字是不规则轮廓。
 % ---------------------------------------------------------------------------
+
+map_title(P1, P2) :- lang(en), !, content_en:map_title_en(P1, P2).
 
 map_title(t_grid,    '双排通廊').
 map_title(t_stair,   '阶梯廊').
@@ -124,11 +172,15 @@ maps_known_(t_v2h).
 % 物品（v1 四件 + v2 的星核残响）
 % ---------------------------------------------------------------------------
 
-item_title(brass_key,  '黄铜钥匙').
+item_title(P1, P2) :- lang(en), !, content_en:item_title_en(P1, P2).
+
+item_title(brass_key,  '钥匙').
 item_title(lamp_oil,   '灯油').
 item_title(ward_charm, '护符').
 item_title(star_core,  '星核').
 item_title(core_echo,  '星核残响').
+
+item_desc(P1, P2) :- lang(en), !, content_en:item_desc_en(P1, P2).
 
 item_desc(brass_key,  '冰凉，沉重，只配一把锁。').
 item_desc(lamp_oil,   '恢复 4-6 点灯火。使用后消耗。').
@@ -140,6 +192,8 @@ item_desc(core_echo,  '星核被夺走时留下的余震。就着它当场引动
 % 对手
 % ---------------------------------------------------------------------------
 
+adversary_title(P1, P2) :- lang(en), !, content_en:adversary_title_en(P1, P2).
+
 adversary_title(thief,  '盗影').
 adversary_title(warden, '守夜人').
 
@@ -147,14 +201,22 @@ adversary_title(warden, '守夜人').
 % 状态标签
 % ---------------------------------------------------------------------------
 
+phase_title(P1, P2) :- lang(en), !, content_en:phase_title_en(P1, P2).
+
 phase_title(race,    '争夺 · 星核还无人认领').
 phase_title(recover, '追索 · 他们知道你带着它').
+
+gate_title(P1, P2) :- lang(en), !, content_en:gate_title_en(P1, P2).
 
 gate_title(locked, '上锁').
 gate_title(open,   '已打开').
 
+carrier_title(P1, P2) :- lang(en), !, content_en:carrier_title_en(P1, P2).
+
 carrier_title(unmarked, '未标记').
 carrier_title(marked,   '已被标记 · 守夜人能找到你').
+
+loss_title(P1, P2) :- lang(en), !, content_en:loss_title_en(P1, P2).
 
 loss_title(lantern_empty, '灯火熄灭，档案馆留下了你').
 loss_title(core_secured,  '星核被盗影送回了库房').
@@ -166,6 +228,8 @@ loss_title(none,          '—').
 %   原因项来自 player_actions.pl 的 reject_/1（见该文件 apply_command_/2）。
 %   非法命令不消耗回合，所以这套文案要写得让人一看就知道该怎么改。
 % ---------------------------------------------------------------------------
+
+reject_text(P1, P2) :- lang(en), !, content_en:reject_text_en(P1, P2).
 
 reject_text(game_not_running, '游戏已经结束了').
 reject_text(unknown_direction(D), Text) :-
@@ -189,7 +253,7 @@ reject_text(not_holding(I), Text) :-
     item_title(I, Name),
     format(atom(Text), '你身上没有~w', [Name]).
 reject_text(not_at_exit, '你必须站在闸门处').
-reject_text(need_brass_key, '你需要黄铜钥匙').
+reject_text(need_brass_key, '你需要钥匙').
 reject_text(gate_already_open, '闸门已经开了').
 reject_text(lantern_full, '灯火已经满了').
 reject_text(carrier_not_marked, '你身上没有标记').
@@ -203,6 +267,8 @@ reject_text(unknown_action(C), Text) :-
     format(atom(Text), '无法识别「~w」，输入 instructions 查看命令', [C]).
 reject_text(Reason, Text) :-
     format(atom(Text), '~w', [Reason]).
+
+direction_title(P1, P2) :- lang(en), !, content_en:direction_title_en(P1, P2).
 
 direction_title(n, '北').
 direction_title(s, '南').
@@ -221,9 +287,11 @@ direction_title(w, '西').
 %      单独一个 Atom 则渲染成一条要点。
 % ---------------------------------------------------------------------------
 
+rule_section(P1, P2, P3, P4) :- lang(en), !, content_en:rule_section_en(P1, P2, P3, P4).
+
 rule_section(player, '你',
              '带着星核从闸门逃出去。',
-             [ '取到「星核」与「黄铜钥匙」，走到闸门 unlock，再 escape。'
+             [ '取到「星核」与「钥匙」，走到闸门 unlock，再 escape。'
              , '拿起星核那一刻，守夜人的追捕对象就变成了你本人。'
              , '灯火是唯一的生命线：每回合消耗 1 点，到 0 就判负。'
              , 储备(来源,
@@ -244,9 +312,9 @@ rule_section(thief, '盗影',
              , 缠人(触发,
                     '它在场、它能动、你手上拿着星核，而且你在它所在的房间里停下来做事（拾取、使用道具、开锁、等待）。')
              , 缠人(不算,
-                    '从它身边跑过去不算 —— 它抓的是停下来的你。被星核残响震住的那两回合它自顾不暇，也缠不了你。')
+                    '从它身边跑过去不算 —— 它抓的是停下来的你。')
              , 缠人(结算,
-                    '下一个回合你动不了：命令被吞掉，但回合照常过去 —— 灯火照扣、两个对手照样行动。它自己也会被拖住两个回合。')
+                    '下一个回合你动不了，但回合照常过去 —— 灯火照扣、守夜人照样行动。它自己也会被拖住两个回合。')
              , 缠人(不限次数,
                     '只要你在它所在的房间里停下来做事，它就会再缠一次 —— 没有次数上限。')
              , 缠人(抢核例外,
@@ -261,9 +329,9 @@ rule_section(warden, '守夜人',
              '全程只有一个差事：抓住拿着星核的人。',
              [ '不区分身份 —— 谁拿着星核，它就追谁。'
              , 节奏(隔一回合,
-                    '它隔一个回合才移动一次（奇数回合走、偶数回合歇），速度只有你的一半。')
-             , 节奏(但抓捕不歇,
-                    '抓捕判定每回合都做：它站在那儿歇着的那一回合，你走进它的房间照样被抓。')
+                    '行动缓慢，却是能力强大的看守者：隔一个回合才移动一次（奇数回合走、偶数回合歇），速度只有其他人的一半。')
+             , 节奏(抓捕不歇,
+                    '判定每回合都做：它站在那儿歇着的那一回合，你走进它的房间照样被抓。')
              , 阶段(星核还在地上,
                     '回到闸门驻守。路上不顺路追人、不抄近道。')
              , 阶段(有人拿了星核,
@@ -275,25 +343,40 @@ rule_section(warden, '守夜人',
              ]).
 
 rule_section(items, '道具一览',
-             '三样东西，各有各的时机。',
-             [ '黄铜钥匙（重 1）—— 开闸门用的，不占回合之外的额外代价。'
-             , '灯油（重 1，三瓶）—— 使用后随机回复 4-6 点灯火，满 16 就喝不下。'
-             , '护符（重 1）—— 使用后本局永久生效：守夜人不再把你当目标（仍会追盗影）。'
-             , '星核残响（重 0，不可拾取）—— 只能就地引动，让盗影连晕两个回合。'
+             '五样东西，各有各的时机。',
+             [ '星核（重 2）—— 至高无上的宝物，本次行动的目标。拿起它的那一刻起，守夜人眼里就只有你；它握在手里发烫，像一颗不肯熄的星。'
+             , '钥匙（重 1）—— 开闸门用的，不占回合之外的额外代价。钥匙被无数只手磨得发亮，只认最后握住它的那一个。'
+             , '灯油（重 1，三瓶）—— 使用后随机回复 4-6 点灯火，满 16 就喝不下。灯芯一抖，黑夜便退开半步。'
+             , '护符（重 1）—— 使用后本局永久生效：守夜人不再把你当目标（仍会追盗影）。贴在胸口，连脚步声都会从你身边绕开。'
+             , '星核残响（重 0，不可拾取）—— 只能就地引动，让盗影连晕两个回合。星核留下的回声，比星核本身更刺人。'
              ]).
 
-rule_section(notes, '几个容易踩的点',
-             '都是实测踩出来的。',
+rule_section(extra, '额外细节说明',
+             '每局的地图与物件都重新洗牌，只有大格局不变。',
+             [ 分布(房间,
+                    '九间房间：入口、长廊、天文室、库房、大厅、展览馆、画室、档案室、闸门。房间之间的连接每局重排，共六种布局模板，所以你记不住一条固定路线。')
+             , 分布(固定与随机,
+                    '玩家永远从入口出发，星核永远在天文室；钥匙、护符和三瓶灯油的位置每局重新随机。')
+             , 风险(穿堂风,
+                    '每回合有 10% 的概率起一阵穿堂风，在正常消耗之外再扣 1 点灯火 —— 那一回合要付 2 点。它会提前一回合在界面上预警。')
+             , 对手(盗影的感知,
+                    '盗影几乎感知不到守夜人的位置：它只肯在步数相同的备选路线里挪一步躲开，绝不为绕路多走一回合。所以它有时会抱着星核，和守夜人正好撞个满怀。')
+             ]).
+
+rule_section(notes, 'Tips',
+             '作者给玩家的提示。',
              [ '拿星核之前你是自由的；拿了之后，每一步都在缩短与守夜人的距离。'
-             , '盗影和你同速，所以到闸门时它多半就在旁边 —— 开锁那一刻几乎必然被缠一次，而且会一直缠。'
-             , '在闸门口要连续完成 unlock 和 escape 两个动作，中途被缠就会被打断，记得多留 1 回合灯火。'
-             , '残响能让盗影停两回合，这是甩开它、或者让守夜人趁机贴上来的唯一手段。'
+             , '盗影和你同速，所以到闸门时它多半就在旁边 —— 开锁那一刻几乎必然被缠一次。（除非盗影已死亡）'
+             , '在闸门口要连续完成 unlock 和 escape 两个动作，记得多留 1 回合灯火。'
+             , '残响能让盗影停两回合，这是让守夜人趁机贴上来的唯一手段。把握好使用残响的时机，能让你少一个敌人。'
              , '护符用掉之后守夜人本局都不再追你，但它仍在场、仍会追盗影。'
              ]).
 
 % ---------------------------------------------------------------------------
 % PDDL 动作名 -> 中文（供事件描述与报告引用）
 % ---------------------------------------------------------------------------
+
+action_title(P1, P2) :- lang(en), !, content_en:action_title_en(P1, P2).
 
 action_title(move_thief,       '盗影移动').
 action_title(move_warden,      '守夜人移动').
@@ -311,6 +394,8 @@ action_title(kill_carrier,     '击杀携带者').
 %   事件项来自 player_actions:perform/3 的 completed(PlayerEvents, _)。
 % ---------------------------------------------------------------------------
 
+player_event_text(P1, P2) :- lang(en), !, content_en:player_event_text_en(P1, P2).
+
 player_event_text(moved(From, To), Text) :-
     room_title(From, A), room_title(To, B),
     format(atom(Text), '你从~w走到~w。', [A, B]).
@@ -323,14 +408,14 @@ player_event_text(dropped(Item), Text) :-
     item_title(Item, Name),
     format(atom(Text), '你放下了~w。', [Name]).
 
-player_event_text(unlocked, '黄铜钥匙转动，撤离闸门开了。').
+player_event_text(unlocked, '钥匙转动，撤离闸门开了。').
 
 player_event_text(used_oil(Old, New), Text) :-
     format(atom(Text), '灯油让灯火从 ~w 回到 ~w。', [Old, New]).
 
 player_event_text(used_charm, '护符烧尽，身上的印记消失了。').
 
-player_event_text(used_echo, '残响在你掌心炸开，盗影被震得连停两个回合。').
+player_event_text(used_echo, '◤ 残响在你掌心炸开，盗影被震得连停两个回合。').
 
 player_event_text(escaped, '你带着星核跨出档案馆。').
 
@@ -364,6 +449,8 @@ tangled_suffix_(_, '').
 %   六个事件项由丙的 adversary_execution.pl 输出（见 INTERFACE.md 第 4 节）。
 %   enemy_action/1 内部是乙的 PDDL 动作，参数是房间名，这里逐个翻译。
 % ---------------------------------------------------------------------------
+
+enemy_event_text(P1, P2) :- lang(en), !, content_en:enemy_event_text_en(P1, P2).
 
 enemy_event_text(enemy_action(move_thief(From, To)), Text) :-
     room_title(From, A), room_title(To, B),
@@ -521,6 +608,8 @@ wait_text(Reason, Text) :-
 %   命令若有增减，只改这里；ui:show_instructions/0 只负责排版。
 % ---------------------------------------------------------------------------
 
+command(P1, P2, P3, P4) :- lang(en), !, content_en:command_en(P1, P2, P3, P4).
+
 command(move, 'n / s / e / w',        '向北 / 南 / 东 / 西移动一格', yes).
 command(move, 'go n',                 '同上，完整写法',              yes).
 
@@ -536,12 +625,14 @@ command(item, 'use lamp_oil',         '恢复 4-6 点灯火（上限 16）',  ye
 command(item, 'use ward_charm',       '清除追踪标记',                yes).
 command(item, 'use core_echo',        '在本房间引动残响，让盗影眩晕两回合', yes).
 
-command(goal, 'unlock',               '在闸门用黄铜钥匙开门',        yes).
+command(goal, 'unlock',               '在闸门用钥匙开门',            yes).
 command(goal, 'escape',               '持星核、门开后在闸门撤离',    yes).
 command(goal, 'wait',                 '原地等待一回合',              yes).
 
 command(help, 'instructions / help',  '显示本命令表',                no).
 command(help, 'quit / halt',          '退出游戏',                    no).
+
+command_group(P1, P2) :- lang(en), !, content_en:command_group_en(P1, P2).
 
 command_group(move, '移动').
 command_group(look, '查看（不消耗回合）').

@@ -31,6 +31,9 @@
 % ---------------------------------------------------------------------------
 
 run_acceptance :-
+    % 本套断言全是中文文本。默认语言已改成英文（网页一进来是英文版），
+    % 所以这里必须显式锁中文 —— 靠「默认恰好是 zh」是不稳的，改一次默认就全红。
+    catch(content:set_lang(zh), _, true),
     banner,
     checks(Checks),
     run_checks(Checks, 0, 0, Passed, Failed),
@@ -133,7 +136,7 @@ checks([
     ( midnight_archive:reset_game,
       captured(ui:show_room, S),
       contains(S, '入口'),
-      contains(S, '黄铜钥匙'),
+      contains(S, '钥匙'),
       contains(S, '出口：'),
       contains(S, '盗影') ),
 
@@ -189,7 +192,7 @@ checks([
     ( midnight_archive:reset_game,
       player_actions:perform(take(brass_key), _),
       captured(ui:show_inventory, S),
-      contains(S, '黄铜钥匙'),
+      contains(S, '钥匙'),
       contains(S, '1 / 4') ),
 
 % --- 事件翻译 ------------------------------------------------------------
@@ -219,7 +222,7 @@ checks([
     ( midnight_archive:reset_game,
       captured(ui:show_player_events([moved(entrance, atrium), took(brass_key)]), S),
       contains(S, '你从入口走到大厅'),
-      contains(S, '你取得黄铜钥匙') ),
+      contains(S, '你取得钥匙') ),
 
 % --- 命令回显（transcript 必需） -----------------------------------------
 'command echo restores player syntax'-

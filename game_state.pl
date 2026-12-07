@@ -371,7 +371,7 @@ phase_atom_(recover, phase_recover).
 
 % 闸门只有两种状态映射到 PDDL：locked 与 open 都是「还没被封」。
 % v3 没有封门动作，所以不存在 exit_sealed —— 闸门开局就是锁着的，
-% 玩家用黄铜钥匙开锁，守夜人全程不碰门。
+% 玩家用钥匙开锁，守夜人全程不碰门。
 gate_atom_(locked, exit_unsealed).
 gate_atom_(open,   exit_unsealed).
 

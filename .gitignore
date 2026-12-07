@@ -29,3 +29,12 @@ Thumbs.db
 # Logs and crash dumps
 *.log
 *.dmp
+
+# WorkBuddy 本地工作数据（记忆、临时脚本、备份），不进仓库
+.workbuddy/
+
+# 课程最终提交的打包产物（源码同上，不重复入库）
+JC4002-CS-Group-17.zip
+
+# 课程发放的说明材料，不随代码分发
+说明文件/

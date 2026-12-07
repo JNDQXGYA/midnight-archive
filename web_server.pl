@@ -52,6 +52,7 @@
 :- http_handler(root(api/command), api_command, []).
 :- http_handler(root(api/reset),   api_reset,   []).
 :- http_handler(root(api/undo),    api_undo,    []).
+:- http_handler(root(api/lang),    api_lang,    []).
 :- http_handler(root(.),           serve_ui,    [prefix]).
 
 % ---------------------------------------------------------------------------
@@ -74,6 +75,9 @@ start_web :-
 
 start_web(Port) :-
     integer(Port),
+    % 每次起服务都回到默认语言（英文，见 content:lang_/1）。
+    % SWI 的进程可能被反复 reload，别把上一轮调试时留下的 zh 带进来。
+    catch(content:set_lang(en), _, true),
     random_between(1, 999983, Seed),
     set_random(seed(Seed)),
     retractall(current_seed_(_)),
@@ -98,6 +102,7 @@ start_web(Port) :-
     format("  本局种子：~w  地图：~w（~w）~n", [Seed, MapName, Template]),
     format("  同一个种子在终端跑 start_v2r(~w) 能复现这一局。~n", [Seed]),
     format("  在浏览器中打开上面的地址；要停止服务请执行 stop_web.~n", []),
+    format("  界面右上角的 EN / 中文 按钮可切换语言（英文文案在 content_en.pl）。~n", []),
     format("  NPC 模式：v2（每个对手各自执行；守夜人隔一回合行动，对夺核再慢一回合反应）~n~n", []).
 
 stop_web :-
@@ -199,10 +204,12 @@ api_command(Request) :-
     (   get_dict(cmd, Dict, Raw),
         catch(atom_string(Raw, CmdAtom), _, fail)
     ->  run_command(CmdAtom)
-    ;   reply_state(_{ok: false, output: '缺少 cmd 字段'})
+    ;   ws_text(missing_cmd, Msg),
+        reply_state(_{ok: false, output: Msg})
     ).
 api_command(_Request) :-
-    reply_json(_{ok: false, output: '请求格式应为 {"cmd": "go n"}'}, [status(400)]).
+    ws_text(bad_request, Msg),
+    reply_json(_{ok: false, output: Msg}, [status(400)]).
 
 run_command(CmdAtom) :-
     atom_string(CmdAtom, Line),
@@ -222,12 +229,14 @@ run_command(CmdAtom) :-
                         , command: CmdAtom
                         , output: Output
                         })
-        ;   reply_state(_{ ok: false
-                        , output: '执行时出错，详见终端日志'
+        ;   ws_text(exec_error, Fail),
+            reply_state(_{ ok: false
+                        , output: Fail
                         })
         )
-    ;   reply_state(_{ ok: false
-                    , output: '无法识别的命令'
+    ;   ws_text(unknown_command, Unknown),
+        reply_state(_{ ok: false
+                    , output: Unknown
                     })
     ).
 
@@ -273,10 +282,72 @@ api_undo(_Request) :-
     (   catch(history:can_undo, _, fail)
     ->  catch(history:undo, Error,
               ( print_message(error, Error), true )),
-        Message = '已回退一步。'
-    ;   Message = '已经是最早的一步，没有可回退的了。'
+        ws_text(undo_done, Message)
+    ;   ws_text(undo_empty, Message)
     ),
     reply_state(_{ ok: true, output: Message }).
+
+%% api_lang(+Request) is det.
+%  切换界面语言。文案本身由 content 模块负责，这里只管状态与回包；
+%  set_lang/1 对非法值抛 domain_error，所以先自己判一遍，别把 400 变成 500。
+api_lang(Request) :-
+    catch(http_read_json_dict(Request, Dict), _, fail),
+    !,
+    (   get_dict(lang, Dict, Raw),
+        % JSON 里的字符串读出来是 **string**（不是 atom），直接拿去做 `== en`
+        % 永远不成立 —— 表现为「点按钮没反应」。所以先统一成 atom 再比。
+        catch(to_atom_(Raw, Wanted), _, fail),
+        ( Wanted == zh ; Wanted == en )
+    ->  content:set_lang(Wanted),
+        reply_state(_{ ok: true })
+    ;   ws_text(bad_lang, Msg),
+        reply_state(_{ ok: false, output: Msg })
+    ).
+api_lang(_Request) :-
+    ws_text(bad_lang_request, Msg),
+    reply_json(_{ok: false, output: Msg}, [status(400)]).
+
+%% to_atom_(+Term, -Atom) is semidet.
+%  JSON 的字符串值可能是 atom 或 string，取决于 json_read_dict 的选项。
+%  两种都收，其它类型（数字、对象）一律失败，由调用方当成非法值处理。
+to_atom_(V, A) :- atom(V), !, A = V.
+to_atom_(V, A) :- string(V), !, atom_string(A, V).
+to_atom_(V, A) :- number(V), !, number_string(A, V).
+
+% ---------------------------------------------------------------------------
+% 服务层自己的提示语
+%
+%   这些是「界面在说话」（回退提示、坏请求），不属于 content 的情节文本，
+%   所以不放进 content.pl —— 那张表是给剧情用的，混进来会让人分不清
+%   哪句是故事、哪句是错误提示。
+% ---------------------------------------------------------------------------
+
+ws_text(Key, Text) :- content:lang(en), !, ws_text_en(Key, Text).
+ws_text(Key, Text) :- ws_text_zh(Key, Text).
+
+ws_text_en(undo_done,       'Stepped back one move.').
+ws_text_en(undo_empty,      'This is already the earliest step; there is nothing to undo.').
+ws_text_en(missing_cmd,     'The cmd field is missing').
+ws_text_en(bad_request,     'The body should look like {"cmd": "go n"}').
+ws_text_en(exec_error,      'Something failed while executing; see the server log').
+ws_text_en(unknown_command, 'Unrecognised command').
+ws_text_en(bad_lang,        'lang must be zh or en').
+ws_text_en(bad_lang_request, 'The body should look like {"lang": "en"}').
+ws_text_en(status_running,  'Running').
+ws_text_en(status_won,      'Escaped').
+ws_text_en(status_lost,     'Failed').
+
+ws_text_zh(undo_done,       '已回退一步。').
+ws_text_zh(undo_empty,      '已经是最早的一步，没有可回退的了。').
+ws_text_zh(missing_cmd,     '缺少 cmd 字段').
+ws_text_zh(bad_request,     '请求格式应为 {"cmd": "go n"}').
+ws_text_zh(exec_error,      '执行时出错，详见终端日志').
+ws_text_zh(unknown_command, '无法识别的命令').
+ws_text_zh(bad_lang,        'lang 只能是 zh 或 en').
+ws_text_zh(bad_lang_request, '请求格式应为 {"lang": "en"}').
+ws_text_zh(status_running,  '进行中').
+ws_text_zh(status_won,      '已逃脱').
+ws_text_zh(status_lost,     '已失败').
 
 % ---------------------------------------------------------------------------
 % 状态序列化
@@ -286,6 +357,8 @@ api_undo(_Request) :-
 %  一次性把前端要用的东西都算好，前端不再自己推导规则。
 state_dict(State) :-
     game_state:i_am_at(Room),
+    % 当前界面语言：前端据此把按钮、标签也切过去（文案本身已在后端分派完了）
+    content:lang(Lang),
     content:room_title(Room, RoomTitle),
     content:room_desc(Room, RoomDesc),
     game_state:lantern_energy(Lantern),
@@ -310,7 +383,7 @@ state_dict(State) :-
     ->  CoreRoomJson = CoreRoom
     ;   CoreRoomJson = null
     ),
-    % 黄铜钥匙同样全程可见：它是胜利必需的两件东西之一，
+    % 钥匙同样全程可见：它是胜利必需的两件东西之一，
     % 玩家不该靠逐间搜索去碰运气找它。拿到手后变 null。
     (   game_state:at(brass_key, KeyRoom)
     ->  KeyRoomJson = KeyRoom
@@ -403,6 +476,7 @@ state_dict(State) :-
              , canvasW: CanvasW
              , canvasH: CanvasH
              , loss: LossJson
+             , lang: Lang
              }.
 
 %% thief_intent_(-GoalText, -NextText) is det.
@@ -430,6 +504,6 @@ thief_intent_(GoalText, NextText) :-
 term_to_atom_(Term, Text) :-
     format(string(Text), "~q", [Term]).
 
-status_title(running, '进行中').
-status_title(won,     '已逃脱').
-status_title(lost,    '已失败').
+status_title(running, T) :- ws_text(status_running, T).
+status_title(won,     T) :- ws_text(status_won, T).
+status_title(lost,    T) :- ws_text(status_lost, T).

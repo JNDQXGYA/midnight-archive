@@ -96,6 +96,123 @@ line(Label, Value) :-
     pad(Label, 11, LPadded),
     format("  ~w ~w~n", [LPadded, Value]).
 
+%% ui_line(+Key, +Value) is det.
+%  状态面板的一行：字段名按当前语言取，值原样打印。
+%  保留 line/2 不动 —— 它是排版原语，不该知道语言这回事。
+ui_line(Key, Value) :-
+    ui_t(Key, Label),
+    line(Label, Value).
+
+% ===========================================================================
+% 0. ui_t/2 -- 终端排版自己的标签
+%
+%    这些不是剧情文本（剧情在 content / content_en），而是「排版用的字」：
+%    「地上：」「出口：」「重量」这类。所以不放进 content 那张剧情表。
+%
+%    分派方式与 content.pl 一致：英文子句在前并 cut，lang 不是 en 时落回中文。
+% ===========================================================================
+
+ui_t(Key, Text) :- content:lang(en), !, ui_t_en(Key, Text).
+ui_t(Key, Text) :- ui_t_zh(Key, Text).
+
+ui_t_zh(instr_head,       '  命令（未标注者消耗 1 回合与 1 点灯火）：').
+ui_t_zh(cost_note,        '  [耗 1 回合]').
+ui_t_zh(rules_head,       '玩法规则').
+ui_t_zh(rule_sep,         '：').
+ui_t_zh(sep_list,         '、').
+ui_t_zh(sep_part,         '，').
+ui_t_zh(floor_empty,      '  地上：空。').
+ui_t_zh(floor_prefix,     '  地上：').
+ui_t_zh(exit_none,        '  出口：无。').
+ui_t_zh(exit_prefix,      '  出口：').
+ui_t_zh(adv_none,         '  对手：无。').
+ui_t_zh(adv_prefix,       '  对手：').
+ui_t_zh(adv_link,         '在').
+ui_t_zh(adv_dead,         '（已倒下）').
+ui_t_zh(map_legend,       '  @ = 你').
+ui_t_zh(state_head,       '  状态').
+ui_t_zh(f_room,           '位置').
+ui_t_zh(f_phase,          '阶段').
+ui_t_zh(f_turn,           '回合').
+ui_t_zh(f_gate,           '闸门').
+ui_t_zh(f_mark,           '标记').
+ui_t_zh(f_pack,           '背包').
+ui_t_zh(f_floor,          '地上').
+ui_t_zh(f_adv,            '对手').
+ui_t_zh(f_status,         '局面').
+ui_t_zh(f_lantern,        '灯火').
+ui_t_zh(f_core,           '星核').
+ui_t_zh(f_key,            '钥匙').
+ui_t_zh(v_held,           '在你手上').
+ui_t_zh(v_thief_holds,    '在盗影手上').
+ui_t_zh(v_vaulted,        '已入库').
+ui_t_zh(v_missing,        '不见了').
+ui_t_zh(v_empty,          '空').
+ui_t_zh(count_pieces,     '~w 件').
+ui_t_zh(inv_empty,        '  背包：空（0 / ~w）').
+ui_t_zh(inv_head,         '  背包：~w 件，共 ~w / ~w').
+ui_t_zh(h_item,           '物品').
+ui_t_zh(h_weight,         '重量').
+ui_t_zh(h_desc,           '说明').
+ui_t_zh(no_enemy_action,  '  对手没有动作。').
+ui_t_zh(win_line1,        '  你跨出了档案馆。').
+ui_t_zh(win_line2,        '  星核在你手里，日光在身后。').
+ui_t_zh(win_line3,        '  共 ~w 回合，剩余灯火 ~w。').
+ui_t_zh(lose_prefix,      '  失败：').
+ui_t_zh(full_stop,        '。').
+ui_t_zh(st_running,       '进行中').
+ui_t_zh(st_won,           '已逃脱').
+ui_t_zh(st_lost,          '已失败').
+
+ui_t_en(instr_head,       '  Commands (unmarked ones cost 1 round and 1 lantern point):').
+ui_t_en(cost_note,        '  [1 round]').
+ui_t_en(rules_head,       'Rules').
+ui_t_en(rule_sep,         ': ').
+ui_t_en(sep_list,         ', ').
+ui_t_en(sep_part,         ', ').
+ui_t_en(floor_empty,      '  On the floor: nothing.').
+ui_t_en(floor_prefix,     '  On the floor: ').
+ui_t_en(exit_none,        '  Exits: none.').
+ui_t_en(exit_prefix,      '  Exits: ').
+ui_t_en(adv_none,         '  Opponents: none.').
+ui_t_en(adv_prefix,       '  Opponents: ').
+ui_t_en(adv_link,         ' in ').
+ui_t_en(adv_dead,         ' (down)').
+ui_t_en(map_legend,       '  @ = you').
+ui_t_en(state_head,       '  Status').
+ui_t_en(f_room,           'Room').
+ui_t_en(f_phase,          'Phase').
+ui_t_en(f_turn,           'Round').
+ui_t_en(f_gate,           'Gate').
+ui_t_en(f_mark,           'Mark').
+ui_t_en(f_pack,           'Pack').
+ui_t_en(f_floor,          'Floor').
+ui_t_en(f_adv,            'Opponents').
+ui_t_en(f_status,         'Outcome').
+ui_t_en(f_lantern,        'Lantern').
+ui_t_en(f_core,           'Star Core').
+ui_t_en(f_key,            'Key').
+ui_t_en(v_held,           'in your hands').
+ui_t_en(v_thief_holds,    'in the Thief''s hands').
+ui_t_en(v_vaulted,        'vaulted').
+ui_t_en(v_missing,        'gone').
+ui_t_en(v_empty,          'empty').
+ui_t_en(count_pieces,     '~w item(s)').
+ui_t_en(inv_empty,        '  Pack: empty (0 / ~w)').
+ui_t_en(inv_head,         '  Pack: ~w item(s), ~w / ~w total').
+ui_t_en(h_item,           'Item').
+ui_t_en(h_weight,         'Weight').
+ui_t_en(h_desc,           'Notes').
+ui_t_en(no_enemy_action,  '  The opponents do nothing.').
+ui_t_en(win_line1,        '  You stepped out of the archive.').
+ui_t_en(win_line2,        '  The star core is in your hands, and daylight is behind you.').
+ui_t_en(win_line3,        '  ~w rounds, ~w lantern points left.').
+ui_t_en(lose_prefix,      '  Defeat: ').
+ui_t_en(full_stop,        '.').
+ui_t_en(st_running,       'running').
+ui_t_en(st_won,           'escaped').
+ui_t_en(st_lost,          'failed').
+
 % ===========================================================================
 % 1. show_banner/0
 % ===========================================================================
@@ -116,7 +233,8 @@ show_banner :-
 
 show_instructions :-
     nl,
-    format("  命令（未标注者消耗 1 回合与 1 点灯火）：~n", []),
+    ui_t(instr_head, InstrHead),
+    format("~w~n", [InstrHead]),
     forall(command_group(Group, Title), show_command_group_(Group, Title)),
     nl.
 
@@ -127,7 +245,7 @@ show_command_group_(Group, Title) :-
 
 show_command_(Syntax, Help, Cost) :-
     pad(Syntax, 22, SyntaxPadded),
-    (   Cost == yes -> Note = '  [耗 1 回合]'
+    (   Cost == yes -> ui_t(cost_note, Note)
     ;   Note = ''
     ),
     format("    ~w~w~w~n", [SyntaxPadded, Help, Note]).
@@ -140,7 +258,8 @@ show_command_(Syntax, Help, Cost) :-
 
 show_rules :-
     nl,
-    format("  ~w~n", ['玩法规则']),
+    ui_t(rules_head, RulesHead),
+    format("  ~w~n", [RulesHead]),
     rule3,
     forall(rule_section(Key, Title, Tagline, Items),
            show_rule_section_(Key, Title, Tagline, Items)),
@@ -156,7 +275,8 @@ show_rule_section_(Key, Title, Tagline, Items) :-
 
 show_rule_item_(Item) :-
     (   rule_compound_(Item, Label, Text)
-    ->  format("    ~w：~w~n", [Label, Text])
+    ->  ui_t(rule_sep, Sep),
+        format("    ~w~w~w~n", [Label, Sep, Text])
     ;   format("    · ~w~n", [Item])
     ).
 
@@ -187,10 +307,13 @@ here_items_ :-
     i_am_at(Room),
     findall(Item, at(Item, Room), Items),
     (   Items == []
-    ->  format("  地上：空。~n", [])
+    ->  ui_t(floor_empty, Empty), format("~w~n", [Empty])
     ;   findall(Name, (member(I, Items), item_title(I, Name)), Names),
-        atomic_list_concat(Names, '、', Joined),
-        format("  地上：~w。~n", [Joined])
+        ui_t(sep_list, Sep),
+        atomic_list_concat(Names, Sep, Joined),
+        ui_t(floor_prefix, Prefix),
+        ui_t(full_stop, Stop),
+        format("~w~w~w~n", [Prefix, Joined, Stop])
     ).
 
 exits_(Room) :-
@@ -199,18 +322,23 @@ exits_(Room) :-
                    room_title(To, ToName),
                    format(atom(Text), '~w→~w', [DirName, ToName])), Parts),
     (   Parts == []
-    ->  format("  出口：无。~n", [])
+    ->  ui_t(exit_none, None), format("~w~n", [None])
     ;   atomic_list_concat(Parts, '  ', Joined),
-        format("  出口：~w~n", [Joined])
+        ui_t(exit_prefix, Prefix),
+        format("~w~w~n", [Prefix, Joined])
     ).
 
 adversaries_ :-
+    ui_t(adv_link, Link),
     findall(Text, (adversary_at(Who, Room),
-                   adversary_text_(Who, Room, '在', Text)), Parts),
+                   adversary_text_(Who, Room, Link, Text)), Parts),
     (   Parts == []
-    ->  format("  对手：无。~n", [])
-    ;   atomic_list_concat(Parts, '，', Joined),
-        format("  对手：~w。~n", [Joined])
+    ->  ui_t(adv_none, None), format("~w~n", [None])
+    ;   ui_t(sep_part, Sep),
+        atomic_list_concat(Parts, Sep, Joined),
+        ui_t(adv_prefix, Prefix),
+        ui_t(full_stop, Stop),
+        format("~w~w~w~n", [Prefix, Joined, Stop])
     ).
 
 %% adversary_text_(+Who, +Room, +Link, -Text) is det.
@@ -220,7 +348,8 @@ adversary_text_(Who, Room, Link, Text) :-
     room_title(Room, RoomName),
     (   Who == thief,
         catch(npc_v2:thief_dead, _, fail)
-    ->  format(atom(Text), '~w~w~w（已倒下）', [WhoName, Link, RoomName])
+    ->  ui_t(adv_dead, Dead),
+        format(atom(Text), '~w~w~w~w', [WhoName, Link, RoomName, Dead])
     ;   format(atom(Text), '~w~w~w', [WhoName, Link, RoomName])
     ).
 
@@ -261,7 +390,8 @@ show_map :-
     i_am_at(Player),
     map_rows_(Rows),
     draw_rows_(Rows, Player),
-    format("~n  @ = 你~n", []).
+    ui_t(map_legend, Legend),
+    format("~n~w~n", [Legend]).
 
 %% map_rows_(-Rows) is det.
 %  Rows = [Row, ...]，Row = [Room-(X, Up, Down), ...]，按 x 升序。
@@ -399,21 +529,22 @@ render_line_loop_([X-Atom|Rest], Cursor, Acc, Out) :-
 show_state :-
     nl,
     rule2,
-    format("  状态~n", []),
+    ui_t(state_head, StateHead),
+    format("~w~n", [StateHead]),
     rule,
     i_am_at(Room), room_title(Room, RoomName),
-    line('位置', RoomName),
+    ui_line(f_room, RoomName),
     phase(Phase), phase_title(Phase, PhaseText),
-    line('阶段', PhaseText),
+    ui_line(f_phase, PhaseText),
     core_line_,
     key_line_,
     lantern_,
     turn(Turn),
-    line('回合', Turn),
+    ui_line(f_turn, Turn),
     gate_state(Gate), gate_title(Gate, GateText),
-    line('闸门', GateText),
+    ui_line(f_gate, GateText),
     carrier_status(Carrier), carrier_title(Carrier, CarrierText),
-    line('标记', CarrierText),
+    ui_line(f_mark, CarrierText),
     inventory_line_,
     here_items_line_,
     adversary_line_,
@@ -425,31 +556,31 @@ show_state :-
 %  网页端在地图上画菱形标记，这里是终端版的同一条信息 —— 两个界面一致。
 core_line_ :-
     (   inventory(Items), memberchk(star_core, Items)
-    ->  line('星核', '在你手上')
+    ->  ui_t(v_held, Held), ui_line(f_core, Held)
     ;   enemy_holding(thief, star_core)
-    ->  line('星核', '在盗影手上')
+    ->  ui_t(v_thief_holds, Held), ui_line(f_core, Held)
     ;   at(star_core, Room)
     ->  room_title(Room, Name),
-        line('星核', Name)
-    ;   line('星核', '已入库')
+        ui_line(f_core, Name)
+    ;   ui_t(v_vaulted, Vaulted), ui_line(f_core, Vaulted)
     ).
 
 %% key_line_ is det.
-%  黄铜钥匙的位置同样公开：和星核一起构成胜利条件，玩家不该靠碰运气找它。
+%  钥匙的位置同样公开：和星核一起构成胜利条件，玩家不该靠碰运气找它。
 key_line_ :-
     (   inventory(Items), memberchk(brass_key, Items)
-    ->  line('钥匙', '在你手上')
+    ->  ui_t(v_held, Held), ui_line(f_key, Held)
     ;   at(brass_key, Room)
     ->  room_title(Room, Name),
-        line('钥匙', Name)
-    ;   line('钥匙', '不见了')
+        ui_line(f_key, Name)
+    ;   ui_t(v_missing, Missing), ui_line(f_key, Missing)
     ).
 
 lantern_ :-
     lantern_energy(Energy),    lantern_capacity(Capacity),
     lantern_bar_(Energy, Capacity, Bar),
     format(atom(Value), '~w  ~w / ~w', [Bar, Energy, Capacity]),
-    line('灯火', Value).
+    ui_line(f_lantern, Value).
 
 lantern_bar_(Energy, Capacity, Bar) :-
     Filled is max(0, min(Energy, Capacity)),
@@ -465,38 +596,41 @@ inventory_line_ :-
     inventory_weight(Weight),
     inventory_capacity(Capacity),
     (   Count =:= 0
-    ->  format(atom(Value), '空 · ~w / ~w', [Weight, Capacity])
+    ->  ui_t(v_empty, Empty),
+        format(atom(Value), '~w · ~w / ~w', [Empty, Weight, Capacity])
     ;   count_label_(Count, CountText),
         format(atom(Value), '~w · ~w / ~w', [CountText, Weight, Capacity])
     ),
-    line('背包', Value).
+    ui_line(f_pack, Value).
 
 count_label_(Count, Text) :-
-    format(atom(Text), '~w 件', [Count]).
+    ui_t(count_pieces, Pattern),
+    format(atom(Text), Pattern, [Count]).
 
 here_items_line_ :-
     i_am_at(Room),
     findall(Name, (at(Item, Room), item_title(Item, Name)), Names),
     (   Names == []
-    ->  line('地上', '空')
-    ;   atomic_list_concat(Names, '、', Joined),
-        line('地上', Joined)
+    ->  ui_t(v_empty, Empty), ui_line(f_floor, Empty)
+    ;   ui_t(sep_list, Sep),
+        atomic_list_concat(Names, Sep, Joined),
+        ui_line(f_floor, Joined)
     ).
 
 adversary_line_ :-
     findall(Text, (adversary_at(Who, Room),
                    adversary_text_(Who, Room, ' ', Text)), Parts),
     atomic_list_concat(Parts, ' · ', Joined),
-    line('对手', Joined).
+    ui_line(f_adv, Joined).
 
 game_line_ :-
     game_status(Status),
     status_title_(Status, Text),
-    line('局面', Text).
+    ui_line(f_status, Text).
 
-status_title_(running, '进行中').
-status_title_(won,     '已逃脱').
-status_title_(lost,    '已失败').
+status_title_(running, T) :- ui_t(st_running, T).
+status_title_(won,     T) :- ui_t(st_won, T).
+status_title_(lost,    T) :- ui_t(st_lost, T).
 
 % ===========================================================================
 % 6. show_inventory/0
@@ -510,12 +644,17 @@ show_inventory :-
     inventory_capacity(Capacity),
     length(Items, Count),
     (   Count =:= 0
-    ->  format("  背包：空（0 / ~w）~n", [Capacity])
-    ;   format("  背包：~w 件，共 ~w / ~w~n", [Count, Weight, Capacity]),
+    ->  ui_t(inv_empty, InvEmpty),
+        format(atom(EmptyLine), InvEmpty, [Capacity]),
+        format("~w~n", [EmptyLine])
+    ;   ui_t(inv_head, InvHead),
+        format(atom(HeadLine), InvHead, [Count, Weight, Capacity]),
+        format("~w~n", [HeadLine]),
         rule,
-        pad('物品', 14, Head1),
-        pad('重量', 6, Head2),
-        format("  ~w~w~w~n", [Head1, Head2, '说明']),
+        ui_t(h_item, HItem), pad(HItem, 14, Head1),
+        ui_t(h_weight, HWeight), pad(HWeight, 6, Head2),
+        ui_t(h_desc, HDesc),
+        format("  ~w~w~w~n", [Head1, Head2, HDesc]),
         forall(member(Item, Items), inventory_row_(Item))
     ),
     rule2.
@@ -547,7 +686,7 @@ show_player_events(Events) :-
 
 show_events([]) :-
     !,
-    format("  对手没有动作。~n", []).
+    ui_t(no_enemy_action, None), format("~w~n", [None]).
 show_events(Events) :-
     is_list(Events),
     !,
@@ -599,15 +738,19 @@ show_final :-
     (   Status == won
     ->  turn(Turn), lantern_energy(Energy),
         nl, rule2,
-        format("  你跨出了档案馆。~n", []),
-        format("  星核在你手里，日光在身后。~n", []),
-        format("  共 ~w 回合，剩余灯火 ~w。~n", [Turn, Energy]),
+        ui_t(win_line1, W1), format("~w~n", [W1]),
+        ui_t(win_line2, W2), format("~w~n", [W2]),
+        ui_t(win_line3, W3),
+        format(atom(W3Line), W3, [Turn, Energy]),
+        format("~w~n", [W3Line]),
         rule2
     ;   Status == lost
     ->  loss_reason(Reason),
         loss_title(Reason, ReasonText),
         nl, rule2,
-        format("  失败：~w。~n", [ReasonText]),
+        ui_t(lose_prefix, LosePrefix),
+        ui_t(full_stop, Stop),
+        format("~w~w~w~n", [LosePrefix, ReasonText, Stop]),
         rule2
     ;   true
     ).

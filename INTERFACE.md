@@ -140,7 +140,7 @@ legal_state_snapshot([ player_at(entrance),
 | `capture_carrier` | `(?loc - location)` | `phase_recover`, `warden_at(?loc)`, `player_at(?loc)`, `player_has_core`, `carrier_marked` | 删 `player_has_core`，加 `captured`、`core_recovered` |
 
 共 **6 个动作 17 个谓词**。v3 起删掉了 `seal_exit` 与 `exit_sealed`：封门不是这套玩法里的
-东西，闸门在开局就锁着，只有玩家手里的黄铜钥匙能开，守夜人全程不碰那扇门 ——
+东西，闸门在开局就锁着，只有玩家手里的钥匙能开，守夜人全程不碰那扇门 ——
 它的职责只有「抓到拿核的人」，而 `capture_carrier` 只要求 `carrier_marked` + 同室。
 
 一个留给乙的设计问题（不影响丙开工）：`mark_carrier` 要求盗影和玩家同房间，而玩家每回合
