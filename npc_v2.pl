@@ -222,8 +222,16 @@ thief_turn(Events) :-
             ->  Events = []
             ;   switch_goal(thief, Goal),
                 fallback_target_(thief, Goal, Target),
-                catch(adversary_state:turn_for(Goal, [agent(thief), fallback_target(Target)], Ev0),
-                      _, Ev0 = []),
+                % 这里原来写的是 catch(..., _, Ev0 = [])：异常被吞成
+                % "这回合不动"，界面上看起来和设计好的"按兵不动"一模一样，
+                % 日志里一个字都没有。改成把异常打出来，至少留一条线索。
+                (   catch(adversary_state:turn_for(
+                              Goal, [agent(thief), fallback_target(Target)], Ev0),
+                          Err,
+                          ( report_npc_error_(thief, Err), Ev0 = [] ))
+                ->  true
+                ;   Ev0 = []
+                ),
                 quiet_when_idle(Ev0, Ev1),
                 safer_route_(Ev1, Target, Ev2),
                 maybe_drop_echo_(Ev2, Events)
@@ -398,13 +406,23 @@ warden_step_(Events) :-
         switch_goal(warden, Goal),
         fallback_target_(warden, Goal, Target),
         (   catch(adversary_state:turn_for(Goal, [agent(warden), fallback_target(Target)], Ev0),
-                  _, Ev0 = [])
+                  Err,
+                  ( report_npc_error_(warden, Err), Ev0 = [] ))
         ->  true
         ;   Ev0 = []
         ),
         quiet_when_idle(Ev0, Events)
     ;   Events = [enemy_wait(warden_rest)]
     ).
+
+%% report_npc_error_(+Agent,+Error) is det.
+%  对手这一回合的求解抛了异常 —— 打一条 warning 到 stderr 再照常降级。
+%  不改成抛出去是因为"对手不动"本身是合法结果，不该中断玩家这一回合；
+%  但也绝不能像以前那样完全静默：排查 `unknown predicate` 这类问题时，
+%  唯一的线索就是这一行。
+report_npc_error_(Agent, Error) :-
+    catch(print_message(warning, format('npc(~w) turn failed: ~q', [Agent, Error])),
+          _, true).
 
 %% warden_acts_now is semidet.
 %  守夜人隔一回合行动 —— 奇数回合动，偶数回合歇。

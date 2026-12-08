@@ -5,7 +5,8 @@
  *    2. config.local.pl 里的 local_override(planner_exe, Exe)
  *       （本机文件，已被 .gitignore 忽略，不进仓库）
  *    3. 项目内 .venv / venv 的 pyperplan
- *    4. PATH 上的 pyperplan
+ *    4. 用户目录下 pip install --user 装出来的 pyperplan
+ *    5. PATH 上的 pyperplan
  *
  *  全部失败时 planner_exe/1 失败。调用方必须给出明确提示并走回退策略，
  *  不得假装规划成功。
@@ -94,6 +95,24 @@ planner_exe_source(Exe, venv) :-
                 , 'venv/bin/pyperplan'
                 ]),
     project_path(Rel, Exe),
+    exists_file(Exe).
+
+% 兜底：pip install --user 装出来的脚本在用户的 Scripts 目录，这个目录
+% **不在 PATH 上**（Windows 上 pip 只加一条提示，很多人不会去手动加）。
+% 项目在本机一直靠 config.local.pl 指过去，而这个文件被 .gitignore 排除，
+% 于是换台机器 / 交给助教评分时 planner_exe/1 就整个失败，游戏静默退化成
+% 全回退逻辑，看起来像"对手很蠢"而不是"规划器没找到"。
+% 这里按 Python 的默认用户目录再找一次，覆盖最常见的安装方式。
+planner_exe_source(Exe, user_site) :-
+    member(Rel, [ 'AppData/Roaming/Python/Python311/Scripts/pyperplan.exe'
+                , 'AppData/Roaming/Python/Python312/Scripts/pyperplan.exe'
+                , 'AppData/Roaming/Python/Python313/Scripts/pyperplan.exe'
+                , 'AppData/Local/Programs/Python/Python311/Scripts/pyperplan.exe'
+                , 'AppData/Local/Programs/Python/Python312/Scripts/pyperplan.exe'
+                , '.local/bin/pyperplan'
+                ]),
+    catch(getenv('USERPROFILE', Home), _, fail),
+    atomic_list_concat([Home, '/', Rel], Exe),
     exists_file(Exe).
 
 planner_exe_source(Exe, path) :-

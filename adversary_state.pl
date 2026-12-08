@@ -104,11 +104,48 @@ goal_form_([G|Rest], [P|RestP]) :-
     goal_form_atom_(G, P),
     goal_form_(Rest, RestP).
 
+% ---------------------------------------------------------------------------
+% 动作名 -> 该动作执行后世界中成立的事实
+%
+% PDDL 的 :goal 只能写谓词，写动作名 pyperplan 会当场抛
+%   SemanticError: unknown predicate <name> in goal definition
+% 而这里一旦抛出去，整条链路（turn_for → adversary_turn）就被上层
+% catch 成"这回合对手不动"，日志里只剩一行 enemy_wait。所以这张表
+% 必须覆盖 npc_v2 能产出的**全部**动作目标，不能有漏网。
+%
+% 映射规则：取 adversary_domain.pddl 里该动作 :effect 中"玩家/对手可观察"
+% 的那一个原子。效果为空的动作（guard_gate）不能用效果映射，见下面那条。
+% ---------------------------------------------------------------------------
+
+% 盗影缠人：效果是 (not carrier_free) 与 thief_weary。选 thief_weary ——
+% 它是加性事实，能作为搜索目标；而 carrier_free 的"消失"在 STRIPS 里
+% 没法写成目标（前置不收 not，目标下标量原子只能用正的）。
 goal_form_atom_(grapple_player(_), thief_weary).
-goal_form_atom_(guard_gate(_), warden_at_gate).
-goal_form_atom_(guard_core, warden_guarding).
+
+% 守夜人抓玩家：效果落 captured（同时 core_recovered）。
 goal_form_atom_(kill_carrier(_), captured).
+
+% 守夜人抓盗影：效果落 thief_killed（盗影出局），星核掉回地上。
 goal_form_atom_(kill_thief(_), thief_killed).
+
+% 守夜人驻守闸门：**效果是空的**（原地不动就是它的全部含义），所以
+% 不能像上面那样映射到效果原子 —— 拿一个没有动作能制造的事实当目标，
+% 规划器只会报无解。这里改成「站到闸门」，由 move_warden 制造。
+% 这与 npc_v2:warden_goal/1 第 4 条自己就在做的事完全一致（那里也
+% 明确写了"不能用动作名当目标"），只是从 npc_v2 走进来的路径漏了这一层。
+goal_form_atom_(guard_gate(_), warden_at(Exit)) :-
+    world:exit_location(Exit),
+    !.
+goal_form_atom_(guard_gate(_), exit_unsealed).
+
+% 盗影就地守住赃物：同样是"原地不动"，映射为「留在它此刻站的房间」，
+% 规划器给出空计划，值守时长由脚本层计数器负责。
+goal_form_atom_(guard_core, warden_at(Room)) :-
+    game_state:adversary_at(warden, Room),
+    !.
+goal_form_atom_(guard_core, warden_guarding).
+
+% 其余（已经是事实的谓词）原样透传。
 goal_form_atom_(G, G).
 
 opt_target_([fallback_target(T)|_], T) :- !.
@@ -172,8 +209,17 @@ apply_atoms(Old, New) :-
     forall(member(A, Removed), remove_atom_(A)),
     forall(member(A, Added), add_atom_(A)),
     game_state:legal_state_snapshot(Actual),
-    sort(Actual, SortedActual),
-    sort(New, SortedNew),
+    % 自检只比"写回驱动"的原子。derived_atom_/1 列出的那些是快照每次
+    % 按真实状态重新推导出来的（warden_at_gate 看守夜人在不在闸门），
+    % 根本不由 apply_action 的效果产生 —— 拿它们参与等值比较必然对不上：
+    % 守夜人一走进闸门，Actual 里凭空多出 warden_at_gate，New 里没有，
+    % 于是抛 world_sync_mismatch，上层把它当成"对手这回合不动"。
+    % adversary_domain.pddl 里那句注释（"warden_at_gate 由脚本层每次推导，
+    % 不进效果"）就是这个道理，只是自检这一层漏了。
+    exclude(derived_atom_, Actual, ActualDriven),
+    exclude(derived_atom_, New, NewDriven),
+    sort(ActualDriven, SortedActual),
+    sort(NewDriven, SortedNew),
     (   SortedActual == SortedNew
     ->  true
     ;   throw(error(world_sync_mismatch(expected(SortedNew),
@@ -181,6 +227,10 @@ apply_atoms(Old, New) :-
                     apply_atoms/2))
     ).
 
+%% derived_atom_(-Atom) is semidet.
+%  由快照推导、不由动作效果产生的原子。修改 game_state 的快照推导时，
+%  这里要同步加。
+derived_atom_(warden_at_gate).
 % --- 删除 ---------------------------------------------------------------
 
 % 位置类原子成对出现，删旧的由加新的（set_adversary_location）覆盖，这里跳过。

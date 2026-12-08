@@ -27,6 +27,8 @@
           , solve_problem/3
           , problem_path/3
           , adversary_domain/1
+          , goal_outside_domain/2
+          , domain_predicates/1
           , plan_goal_key/2
           , plan_cache_lookup/3
           , plan_cache_store/3
@@ -125,13 +127,62 @@ solve_problem(Spec, Options, Outcome) :-
     ->  config:ensure_runtime_dir,
         problem_path(Spec, Version, ProblemFile),
         write_problem(Spec, ProblemFile),
-        (   config:planner_exe(Exe)
+        (   goal_outside_domain(Spec, Stray)
+        ->  % PDDL 的 :goal 里只要有一个 domain 没声明的谓词，pyperplan
+            % 就整份问题报错退出（unknown predicate in goal definition），
+            % 而不是跳过那一条。等它报错再回退，等于这一回合白白丢掉。
+            % 在送出去之前先拦一道，报出来的原因也具体得多。
+            format(string(Msg),
+                   'goal references predicate(s) not in the domain: ~w',
+                   [Stray]),
+            Outcome = planner_error(invalid_goal, Msg)
+        ;   config:planner_exe(Exe)
         ->  run_pyperplan_plan(Exe, Domain, ProblemFile, [timeout(Timeout)], Outcome)
         ;   Outcome = planner_error(no_planner,
                                     'no pyperplan executable found: set PYPERPLAN_EXE or create config.local.pl')
         )
     ;   true
     ).
+
+%% goal_outside_domain(+Spec,-Stray) is semidet.
+%  列出 Spec 的 :goal 里用了、但 domain_predicates/1 没声明的 0 元谓词。
+%  只查 0 元谓词：带参数的目标（warden_at(Room) 之类）由 pyperplan 的
+%  类型检查负责，这一层不重复实现。
+%
+%  只做"提前失败"，不做"自动修好"——自动替换会把一个真实的状态建模错误
+%  藏起来，反而更难发现。
+goal_outside_domain(spec(_, _, _, _, Goal), Stray) :-
+    goal_predicates(Goal, Used),
+    domain_predicates(Known),
+    include(not_known_(Known), Used, Stray),
+    Stray \== [].
+
+not_known_(Known, P) :- \+ memberchk(P, Known).
+
+goal_predicates(Goal, Preds) :-
+    findall(P, ( member(G, Goal), goal_pred_(G, P) ), Raw),
+    sort(Raw, Preds).
+
+goal_pred_(G, P) :- atom(G), !, P = G.
+goal_pred_(G, P) :- compound(G), functor(G, P, _).
+
+%% domain_predicates(-Preds) is det.
+%  adversary_domain.pddl 里 (:predicates ...) 声明的全部谓词名。
+%  手工维护而不解析 PDDL，是因为 domain 只有 20 来个谓词、改动都由我们
+%  自己做，解析器带来的复杂度比收益大。改 domain 时这里要同步 ——
+%  漏掉的谓词会让一个合法目标被误拦成 invalid_goal。
+domain_predicates(
+    [ link, exit, vault_room
+    , thief_at, warden_at, player_at, core_at
+    , thief_holds_core, player_has_core, core_on_floor
+    , core_secured, core_recovered
+    , phase_race, phase_recover
+    , exit_unsealed
+    , thief_alive, thief_killed, thief_weary
+    , warden_at_gate, warden_guarding, warden_not_guarding
+    , carrier_free
+    , captured
+    ]).
 
 %% option_value(+Key,+Options,+Default,-Value) is det.
 option_value(Key, Options, Default, Value) :-

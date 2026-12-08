@@ -22,6 +22,7 @@ main :-
     run_stale(Domain),
     run_unsolvable(Domain),
     run_bom(Domain),
+    run_invalid_goal(Domain),
     flag(failures, F, F),
     (   F =:= 0
     ->  format("~nALL PASS~n")
@@ -104,6 +105,27 @@ run_bom(Domain) :-
     run_pyperplan_plan(Exe, Domain, Problem, Outcome),
     check(( Outcome = plan([move_thief(vault,archive)|_]) ),
           'BOM is stripped and the problem is solved').
+
+% 4. 语法错误不能被当成"无解"
+%
+%  这是 2026-12-08 那次排查的直接产物：Pyperplan 对"目标不可达"和
+%  "PDDL 里用了未声明的谓词"退出码都是 1，旧实现只看退出码，于是把
+%  66 次合法无解误报成 66 次规划器故障，上层只播报一次就整局静默回退，
+%  玩家看到的现象是"对手在乱走"。
+%
+%  这里故意往目标里塞一个 domain 没声明的谓词，断言拿到的是
+%  planner_error 而不是 no_solution —— 两者一旦混为一谈，线上就再也
+%  分不清"对手确实没路走"和"我们的 PDDL 写错了"。
+run_invalid_goal(Domain) :-
+    solvable_spec(spec(Name, DomName, Objs, Init, _)),
+    case_file(invalid_goal, Problem),
+    config:planner_exe(Exe),
+    write_problem(spec(Name, DomName, Objs, Init, [totally_unknown_predicate]), Problem),
+    format("~n[invalid goal]~n"),
+    run_pyperplan_plan(Exe, Domain, Problem, Outcome),
+    check(( Outcome = planner_error(_, Msg),
+            sub_string(Msg, _, _, _, "unknown predicate") ),
+          'a PDDL semantic error is reported as planner_error, not no_solution').
 
 case_file(Name, Path) :-
     atomic_list_concat(['runner_', Name, '.pddl'], File),

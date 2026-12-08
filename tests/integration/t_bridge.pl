@@ -21,6 +21,8 @@ main :-
     test_cache(Spec),
     format("~n[advance]~n"),
     test_advance,
+    format("~n[goal guard]~n"),
+    test_goal_guard,
     flag(failures, F, F),
     (   F =:= 0
     ->  format("~nALL PASS~n")
@@ -89,6 +91,23 @@ test_cache(Spec) :-
 test_advance :-
     check(( advance_plan([a,b,c], Rest), Rest == [b,c] ),
           'advance: drops the executed head').
+
+% 目标里出现 domain 未声明的谓词时，必须在送进 Pyperplan 之前就拦下来。
+% 放进去的后果是 Pyperplan 整份问题报错退出，而那条路径和"无解"共用同一个
+% 退出码，线上就分不清是"我们的建模写错了"还是"对手真的走不到目标"。
+test_goal_guard :-
+    % goal_outside_domain/2 是 semidet：全部合法时失败（没有"多余谓词"可言），
+    % 所以断言合法的方式是 "not provable"，不是 "结果等于 []"。
+    check(( \+ goal_outside_domain(
+                spec(x, x, [], [], [captured, core_recovered, thief_weary]), _) ),
+          'guard: a goal made of domain predicates passes'),
+    check(( goal_outside_domain(
+                spec(x, x, [], [], [exit_sealed, carrier_marked]), Stray),
+            Stray == [carrier_marked, exit_sealed] ),
+          'guard: unknown predicates are reported, sorted'),
+    % 带参数的目标交给 Pyperplan 做类型检查，这一层不重复实现。
+    check(( \+ goal_outside_domain(spec(x, x, [], [], [warden_at(gatehouse)]), _) ),
+          'guard: parameterised goals are left to the planner').
 
 
 % 没有配置规划器时，用清楚的话报错并退出（退出码 2，区别于测试失败的 1），
