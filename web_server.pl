@@ -441,6 +441,7 @@ state_dict(State) :-
     ),
     world:current_template(Template),
     content:map_title(Template, MapTitle),
+    planner_json_(PlannerJson),
     State = _{ room: Room
              , roomTitle: RoomTitle
              , roomDesc: RoomDesc
@@ -477,7 +478,45 @@ state_dict(State) :-
              , canvasH: CanvasH
              , loss: LossJson
              , lang: Lang
+             , planner: PlannerJson
              }.
+
+%% planner_json_(-Dict) is det.
+%  规划器此刻是否可用，给界面显示一行状态。
+%
+%  加这一行是因为"对手在规划"和"对手在瞎走"在界面上原本完全无法区分：
+%  planner_exe/1 失败时游戏不会报错，只会静默走 fallback_action，看起来
+%  就是"AI 有点笨"。而 config.local.pl 被 .gitignore 排除，换台机器
+%  （或助教评分环境）恰好是最容易找不到 pyperplan 的场景。
+%
+%  只读配置、不启动进程，可以放心在每次 /api/state 里带上。
+planner_json_(Dict) :-
+    (   config:planner_exe_report(Report),
+        Report = planner(Source, Exe)
+    ->  % 项目内路径显示成相对形式，避免把个人用户名写进界面。
+    %  两边都要先化成绝对路径再比：project_root/1 在直接 consult 时是 '.'
+    %  这样的相对值，config.local.pl 里写的却是绝对路径，不归一化就对不上。
+        (   same_project_(Exe)
+        ->  file_base_name(Exe, Base),
+            atomic_list_concat(['./', Base], Shown)
+        ;   Shown = Exe
+        ),
+        atom_string(Source, SourceStr),
+        atom_string(Shown, ShownStr),
+        Dict = _{ ok: true, source: SourceStr, path: ShownStr }
+    ;   Dict = _{ ok: false, source: "not_found", path: "" }
+    ).
+
+%% same_project_(+Exe) is semidet.
+%  Exe 是否落在项目目录内。落在里面的就不该把绝对路径露出到界面上。
+%
+%  两边都只用绝对路径化，不加 access(read)：project_root/1 是个目录，
+%  带 access(read) 去解析它会直接失败，于是所有路径都被判成"项目外"。
+same_project_(Exe) :-
+    config:project_root(Root),
+    catch(absolute_file_name(Exe, AbsExe, [expand(true)]), _, fail),
+    catch(absolute_file_name(Root, AbsRoot, [expand(true)]), _, fail),
+    atom_concat(AbsRoot, _, AbsExe).
 
 %% thief_intent_(-GoalText, -NextText) is det.
 %  盗影这一刻「目标是什么」「缓存计划里排着的下一步是什么」。

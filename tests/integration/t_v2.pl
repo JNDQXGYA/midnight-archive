@@ -24,6 +24,7 @@
 :- use_module(library(lists)).
 :- use_module('../../midnight_archive.pl').
 :- use_module('../../history.pl').
+:- use_module('../../web_server.pl').
 
 :- initialization(require_planner_, main).
 
@@ -471,6 +472,24 @@ test(v2_undo_with_empty_history_is_noop) :-
     history:undo,                     % 没有快照时不应报错、也不应改动状态
     game_state:turn(T1),
     assertion(T0 =:= T1).
+
+% 界面要能一眼看出「对手是不是真在规划」。
+%
+% 规划器缺失时游戏不报错，只会静默走 fallback_action —— 表现是"AI 有点笨"。
+% 而 config.local.pl 被 .gitignore 排除，换台机器恰好是最容易触发的情形。
+% 这条用例保证 state_dict/1 一定带上 planner 字段，前端才有东西可显示。
+test(v2_state_dict_reports_planner_status) :-
+    reset_game(v2),
+    web_server:state_dict(State),
+    get_dict(planner, State, Planner),
+    get_dict(ok, Planner, Ok),
+    get_dict(source, Planner, Source),
+    % 测试套件开头 require_planner_ 已经保证规划器可用，这里必须是 true
+    assertion(Ok == true),
+    assertion(Source \== "not_found"),
+    % 路径字段存在即可，不校验具体值：不同机器装法不同
+    get_dict(path, Planner, _),
+    !.
 
 :- end_tests(v2).
 

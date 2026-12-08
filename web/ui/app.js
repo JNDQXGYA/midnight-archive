@@ -69,6 +69,9 @@ const STRINGS = {
     f_warn: '预警',
     f_status: '局面',
     f_seed: '种子',
+    f_planner: '规划器',
+    planner_ok: '在线',
+    planner_off: '未找到 — 对手退化为贪心走位',
     draft_warn: '下回合有穿堂风',
     empty: '空',
     sep: '、',
@@ -131,6 +134,9 @@ const STRINGS = {
     f_warn: 'Warning',
     f_status: 'Outcome',
     f_seed: 'Seed',
+    f_planner: 'Planner',
+    planner_ok: 'online',
+    planner_off: 'not found — opponents fall back to greedy moves',
     draft_warn: 'A draught comes next round',
     empty: 'empty',
     sep: ', ',
@@ -438,6 +444,7 @@ function renderStatus() {
         ? `<div class="field"><span class="k">${t('f_warn')}</span><span class="v warn">${t('draft_warn')}</span></div>`
         : ''}
       <div class="field"><span class="k">${t('f_status')}</span><span class="v${statusCls}">${s.statusTitle}</span></div>
+      <div class="field"><span class="k">${t('f_planner')}</span><span class="v${s.planner && s.planner.ok ? '' : ' warn'}" style="font-size:12px">${s.planner && s.planner.ok ? `${t('planner_ok')} · ${s.planner.source}` : t('planner_off')}</span></div>
       <div class="field"><span class="k">${t('f_seed')}</span><span class="v" style="color:#6b7280;font-size:12px">${s.seed} · ${s.map}</span></div>
     </div>
   `;
